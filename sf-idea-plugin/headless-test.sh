@@ -43,6 +43,36 @@ pkg=src/main/java/dev/sulfurframe/showcase
 printf 'package dev.sulfurframe.showcase;\n\nfinal class SfRescueProbe {\n    static String text() { return "rescued"; }\n}\n' > "$pkg/SfRescueProbe.java"
 sed -i 's/static String tag() { return SfProbeConst.TAG; }/static String tag() { return java.nio.file.Files.exists(java.nio.file.Path.of("sf-rescue.flag")) ? SfRescueProbe.text() : SfProbeConst.TAG; }/' "$pkg/SfHotswapProbe.java"
 grep -q "sf-rescue.flag" "$pkg/SfHotswapProbe.java" || echo "FAIL the probe changed shape (tag())"
+# edge cases (below): an anonymous class the probe line prints; two mixins on the probe's tag(), both there from the start
+printf 'package dev.sulfurframe.showcase;
+
+final class SfAnonProbe {
+    static final Object FIRST = new Object() { public String toString() { return "anonA"; } };
+
+    static String text() { return String.valueOf(FIRST); }
+}
+' > "$pkg/SfAnonProbe.java"
+# the class the soak test (SF_SOAK) swaps over and over: loaded from the start, its value on the probe line
+printf 'package dev.sulfurframe.showcase;\n\nfinal class SfSoakProbe {\n    static String n() { return "s0"; }\n}\n' > "$pkg/SfSoakProbe.java"
+sed -i 's/Showcase.LOGGER.info("\[SF-PROBE\] " + message() + " " + tag());/Showcase.LOGGER.info("[SF-PROBE] " + message() + " " + tag() + " " + SfAnonProbe.text() + " " + SfSoakProbe.n());/' "$pkg/SfHotswapProbe.java"
+grep -q "SfAnonProbe.text()" "$pkg/SfHotswapProbe.java" || echo "FAIL the probe changed shape (its log line)"
+for m in A B; do
+  printf 'package dev.sulfurframe.showcase.client.mixin;
+
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+@Mixin(dev.sulfurframe.showcase.SfHotswapProbe.class)
+public class SfMixin%s {
+    @ModifyReturnValue(method = "tag", at = @At("RETURN"))   // chains with the other one (a cancelling @Inject would not)
+    private static String sf$tag%s(String tag) { return tag + "-%s"; }
+}
+' $m $m $m > "$pkg/client/mixin/SfMixin$m.java"
+done
+mixjson=src/main/resources/showcase.mixins.json
+sed -i 's/"SkyMixin"\]/"SkyMixin", "SfMixinA", "SfMixinB"]/' "$mixjson"
+grep -q "SfMixinB" "$mixjson" || echo "FAIL showcase.mixins.json changed shape"
 log="$copy/../sf-headless-host.log"
 sh "$sfbin" run --world SFHeadless > "$log" 2>&1 &
 host=$!
@@ -61,7 +91,8 @@ if [ -f "$cls" ]; then
 else
   check "class file missing while the game needs it -> waited for, no crash" 1 "no $cls"
 fi
-out=$(sh "$sfbin" cmd time set noon); check "sf cmd -> what the server said" $([ $? = 0 ] && echo "$out" | grep -q "Set the time" && echo 0 || echo 1) "$out"
+out=$(sh "$sfbin" cmd time set noon); check "sf cmd -> what the server said" $([ $? = 0 ] && echo "$out" | grep -q "6000" && echo 0 || echo 1) "$out"   # any language
+out=$(sh "$sfbin" cmd notacommand); code=$?; check "sf cmd refused by the game -> exit 1 with its message" $([ $code = 1 ] && [ -n "$out" ] && echo 0 || echo 1) "$code $out"
 out=$(sh "$sfbin" shot); png=$(echo "$out" | tail -1 | tr -d '\r')
 check "sf shot -> a PNG" $([ -s "$(echo "$png" | sed 's#\\#/#g')" ] && echo 0 || echo 1) "$png"
 probe=src/main/java/dev/sulfurframe/showcase/SfHotswapProbe.java
@@ -72,9 +103,50 @@ check "edit on disk + sf wait -> swapped" $([ $rc = 0 ] && echo "$out" | grep -q
 sed -i 's/return "vHL";/return "vHL2 " + extra();/; s/    private SfHotswapProbe() {}/    static String extra() { return "added"; }\n\n    private SfHotswapProbe() {}/' "$probe"
 out=$(sh "$sfbin" wait); rc=$?; sleep 6
 check "a new method (JBR) -> swapped and running" $([ $rc = 0 ] && grep -q "SF-PROBE\] vHL2 added" run/logs/latest.log && echo 0 || echo 1) "$(echo "$out" | grep hotswap | tail -1 | cut -c1-100)"
+lastprobe() { grep "SF-PROBE\] " run/logs/latest.log | tail -1 | cut -d']' -f4- | sed 's/^ *\[SF-PROBE\] //'; }
+# an anonymous class added in front of one an object already exists of: javac numbers them anew ($1 is now the new
+# one), and the object must keep running its own class's code
+sed -i 's/    static final Object FIRST/    static final Object ZERO = new Object() { public String toString() { return "anonZ"; } };\n    static final Object FIRST/; s/return String.valueOf(FIRST);/return ZERO + "+" + FIRST;/' "$pkg/SfAnonProbe.java"
+out=$(sh "$sfbin" wait); sleep 6
+check "anonymous class added in front of another -> the existing object keeps its own code" $(lastprobe | grep -q "anonZ+anonA s0$" && echo 0 || echo 1) "$(lastprobe) / $(echo "$out" | grep -E 'hotswap|registration' | tail -2 | cut -c1-120 | tr '\n' ' ')"
+# two mixins on one target, one taken out: the other stays
+sed -i 's/, "SfMixinA", "SfMixinB"\]/, "SfMixinB"]/' "$mixjson"
+out=$(sh "$sfbin" wait 30); sleep 6
+check "one of two mixins on a class taken out -> the other still applied" $(lastprobe | grep -q -- "-B " && ! lastprobe | grep -q -- "-A" && echo 0 || echo 1) "$(lastprobe) / $(echo "$out" | grep mixins | tail -1 | cut -c1-120)"
+# a block registered while the game runs, placed, then the world saved and opened again by a restart: still there
+blocks=$pkg/ShowcaseBlocks.java
+sed -i 's/    static void register() {/    public static final Block SF_HOT = new Block(AbstractBlock.Settings.create());\n\n    static void register() {\n        Registry.register(Registries.BLOCK, Identifier.of(Showcase.ID, "sf_hot_block"), SF_HOT);/' "$blocks"
+out=$(sh "$sfbin" wait); sleep 2
+put=$(sh "$sfbin" cmd execute as @p at @s run setblock "~2" "~" "~2" showcase:sf_hot_block); prc=$?
+check "block registered in the running game -> placed in the world" $([ $prc = 0 ] && echo 0 || echo 1) "$prc $put / $(echo "$out" | grep registration | tail -1 | cut -c1-100)"
+if [ -n "${SF_SOAK:-}" ] && [ "${SF_SOAK:-0}" -gt 0 ]; then
+  # the same class swapped SF_SOAK times: class metadata and heap after a full GC must level off
+  pid=$(sh "$sfbin" status | sed -n 's/.*pid \([0-9]*\).*/\1/p' | head -1)
+  jc=""; for j in "$HOME"/.jdks/jbr-*/bin/jcmd "$HOME"/.jdks/jbr-*/bin/jcmd.exe "$(dirname "$SF_JAVA")/jcmd" "$(dirname "$SF_JAVA")/jcmd.exe"; do [ -x "$j" ] && jc="$j"; done
+  mem() { "$jc" "$pid" GC.run >/dev/null 2>&1; sleep 2; "$jc" "$pid" GC.heap_info 2>/dev/null | tr -d '\r' | awk '/garbage-first heap|[Hh]eap.*used/ && !h {for(i=1;i<=NF;i++) if($i=="used") {h=$(i+1)}} /Metaspace/ {for(i=1;i<=NF;i++) if($i=="used") {m=$(i+1)}} END {print h, m}'; }
+  soakfile=$pkg/SfSoakProbe.java   # loaded from the start: the probe line prints SfSoakProbe.n()
+  t0=$(date +%s); base=""; failed=0
+  for i in $(seq 1 "$SF_SOAK"); do
+    # a new body and a field that comes and goes: a structural redefinition each time
+    printf 'package dev.sulfurframe.showcase;\n\nfinal class SfSoakProbe {\n    static int f%d;\n\n    static String n() { return "s%d"; }\n}\n' $((i % 2)) $i > "$soakfile"
+    sh "$sfbin" swap | grep -qE "redefined [1-9]" || failed=$((failed + 1))
+    [ $i = $((SF_SOAK / 10)) ] && base=$(mem)
+  done
+  sleep 6; last=$(lastprobe)
+  end=$(mem); secs=$(( $(date +%s) - t0 ))
+  bh=$(echo "$base" | cut -d' ' -f1 | tr -dc 0-9); bm=$(echo "$base" | cut -d' ' -f2 | tr -dc 0-9)
+  eh=$(echo "$end" | cut -d' ' -f1 | tr -dc 0-9); em=$(echo "$end" | cut -d' ' -f2 | tr -dc 0-9)
+  echo "soak: $SF_SOAK swaps in ${secs}s, $failed not redefined; after GC at swap $((SF_SOAK / 10)): heap ${bh}K metaspace ${bm}K; at the end: heap ${eh}K metaspace ${em}K"
+  check "same class swapped $SF_SOAK times -> each one redefined, the last one running, metaspace and heap level off (growth after the first tenth under 64 MB each)" \
+    $([ $failed = 0 ] && echo "$last" | grep -q " s$SF_SOAK$" && [ -n "$bm" ] && [ -n "$em" ] && [ $((em - bm)) -lt 65536 ] && [ $((eh - bh)) -lt 65536 ] && echo 0 || echo 1) \
+    "metaspace +$(( (em - bm) / 1024 )) MB, heap +$(( (eh - bh) / 1024 )) MB, $failed not redefined, last probe line: $last, ${secs}s"
+fi
 mv "$probe.orig" "$probe"; sh "$sfbin" wait >/dev/null
 out=$(sh "$sfbin" restart); rc=$?
 check "sf restart -> back in the same world, no Gradle" $([ $rc = 0 ] && echo "$out" | grep -q "world 'SFHeadless'" && grep -q "started the game without Gradle" "$log" && echo 0 || echo 1) "$out"
+sleep 5
+there=$(sh "$sfbin" cmd execute as @p at @s if block "~2" "~" "~2" showcase:sf_hot_block); trc=$?
+check "the block registered while the game ran -> still in the world after it was saved and opened again" $([ $trc = 0 ] && echo 0 || echo 1) "$trc $there"
 out=$(sh "$sfbin" quit); rc=$?
 gone=1; for i in $(seq 1 30); do kill -0 $host 2>/dev/null || { gone=0; break; }; sleep 1; done
 check "sf quit -> the game saves and quits, sf run ends" $([ $rc = 0 ] && [ $gone = 0 ] && echo 0 || echo 1) "$out"

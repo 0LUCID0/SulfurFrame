@@ -101,6 +101,39 @@ public class StartupCodeSelfTest {
         var impl = compile("t.Impl", "package t; import org.spongepowered.asm.mixin.Mixin; @Mixin(String.class) abstract class Impl implements Runnable {}", MIXIN);
         expect("mixin class: what it implements", StartupCode.mixinInterfaces(impl.get("t/Impl")), List.of("java/lang/Runnable"));
 
+        // anonymous class names: one added in front of another renumbers it ($1 becomes $2); the old one keeps $1, the new
+        // one gets a fresh name, and the outer class refers to them by those names
+        try {
+            String anon = "package t; public class An { %s static final Object F = new Object() { public String toString() { return \"a\"; } }; }";
+            var a1 = compile("t.An", String.format(anon, ""));
+            var a2 = compile("t.An", String.format(anon, "static final Object Z = new Object() { public String toString() { return \"z\"; } };"));
+            java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("sf-anon").resolve("t");
+            java.nio.file.Files.createDirectories(dir);
+            var game = new HashMap<java.nio.file.Path, byte[]>();
+            var snap = new HashMap<java.nio.file.Path, Long>();
+            for (var e : a1.entrySet()) {
+                var f = dir.resolve(e.getKey().substring(2) + ".class");
+                java.nio.file.Files.write(f, e.getValue());
+                game.put(f, e.getValue()); snap.put(f, 1000L);
+            }
+            var now = new HashMap<java.nio.file.Path, Long>();
+            for (var e : a2.entrySet()) { var f = dir.resolve(e.getKey().substring(2) + ".class"); java.nio.file.Files.write(f, e.getValue()); now.put(f, 2000L); }
+            var renamed = AnonNames.align(now, snap, game);
+            expect("anonymous class added in front -> renames", renamed, Map.of("t.An$2", "t.An$1", "t.An$1", "t.An$sf1"));
+            expect("  $1 keeps the old class's code", AnonNames.print(java.nio.file.Files.readAllBytes(dir.resolve("An$1.class")), "t/An$1"), AnonNames.print(a1.get("t/An$1"), "t/An$1"));
+            expect("  the new one under its fresh name", java.nio.file.Files.exists(dir.resolve("An$sf1.class")) && !java.nio.file.Files.exists(dir.resolve("An$2.class")), true);
+            String outer = new String(java.nio.file.Files.readAllBytes(dir.resolve("An.class")), java.nio.charset.StandardCharsets.ISO_8859_1);
+            expect("  the outer class refers to both by those names", outer.contains("t/An$sf1") && outer.contains("t/An$1") && !outer.contains("t/An$2"), true);
+            // an edited anonymous class (same place): its name stays, nothing renamed
+            var a3 = compile("t.An", String.format(anon, "").replace("\"a\"", "\"a2\""));
+            var game3 = new HashMap<java.nio.file.Path, byte[]>(); var snap3 = new HashMap<java.nio.file.Path, Long>(); var now3 = new HashMap<java.nio.file.Path, Long>();
+            java.nio.file.Path dir3 = java.nio.file.Files.createTempDirectory("sf-anon3").resolve("t");
+            java.nio.file.Files.createDirectories(dir3);
+            for (var e : a1.entrySet()) { var f = dir3.resolve(e.getKey().substring(2) + ".class"); game3.put(f, e.getValue()); snap3.put(f, 1000L); }
+            for (var e : a3.entrySet()) { var f = dir3.resolve(e.getKey().substring(2) + ".class"); java.nio.file.Files.write(f, e.getValue()); now3.put(f, 2000L); }
+            expect("anonymous class edited in place -> nothing renamed", AnonNames.align(now3, snap3, game3), Map.of());
+        } catch (java.io.IOException e) { failures.add("anonymous names: " + e); }
+
         // lambda names: javac numbers lambdas per enclosing method; one added in front of another renumbers it, and an
         // existing object of the old lambda$a$0 would run the new lambda's body. The old ones keep their names.
         String lam = "package t; public class L { public static Runnable a() { %s return () -> System.out.print(\"%s\"); }"

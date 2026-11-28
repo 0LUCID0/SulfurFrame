@@ -541,11 +541,15 @@ final class AutoTest {
             sleep(2000);
             String damage = command(p, "damage @p 1 showcase:sf_damage");
             String said = lastCommandSaid;
-            // applied, or the player is immune (creative): either way the type exists; an unknown one is an argument error
-            boolean known = said.contains("Applied") || said.toLowerCase().contains("immune") || said.toLowerCase().contains("invulnerable");
+            command(p, "damage @p 1 showcase:sf_no_such_damage");
+            String unknown = lastCommandSaid;
+            // applied, or the player is immune (creative): either way the type exists. An unknown one is an argument
+            // error with a different message; compared, not read, so it holds in any game language
+            boolean known = !said.isEmpty() && !said.equals(unknown);
             check("world data changed (new damage type) -> world left and opened again, the game kept running, the new type works",
-                    ok && "done".equals(p.hotswapper.lastRejoin) && back && p.embedder.gamePid() == pid && "done".equals(damage) && known,
-                    p.hotswapper.lastRejoin + ", back " + back + ", " + damage + ": " + said);
+                    ok && "done".equals(p.hotswapper.lastRejoin) && back && p.embedder.gamePid() == pid
+                            && ("done".equals(damage) || "refused".equals(damage)) && known,
+                    p.hotswapper.lastRejoin + ", back " + back + ", " + damage + ": " + said + " / unknown type: " + unknown);
         } finally {
             Files.deleteIfExists(json);
         }
@@ -698,7 +702,7 @@ final class AutoTest {
         var st = sf(dir, "status");
         check("sf status -> game running, world open", st.code == 0 && st.out.contains("game: running") && st.out.contains("world '"), st.out);
         var c = sf(dir, "cmd", "time", "set", "day");
-        check("sf cmd time set day -> what the command said", c.code == 0 && c.out.toLowerCase().contains("time"), c.code + " " + c.out);
+        check("sf cmd time set day -> what the command said", c.code == 0 && c.out.contains("1000"), c.code + " " + c.out);   // any language
         var bad = sf(dir, "cmd", "notacommand");
         check("sf cmd with an unknown command -> exit 1 and the reason", bad.code == 1, bad.code + " " + bad.out);
         var look = sf(dir, "look");
@@ -712,7 +716,7 @@ final class AutoTest {
         var log = sf(dir, "log", "3");
         check("sf log 3 -> the game log's last 3 lines", log.code == 0 && log.out.lines().count() == 3, log.out);
         var fb = sf(dir, "feedback", "self-test: the bridge flow checks feedback");
-        Path fbFile = fb.code == 0 && fb.out.startsWith("saved: ") ? Path.of(fb.out.substring(7).strip()) : null;
+        Path fbFile = fb.code == 0 && fb.out.startsWith("saved: ") ? Path.of(fb.out.substring(7).lines().findFirst().orElse("").strip()) : null;
         String fbText = fbFile != null && Files.exists(fbFile) ? Files.readString(fbFile) : "";
         check("sf feedback -> saved locally with the game's state", fbText.contains("self-test: the bridge flow") && fbText.contains("game: running")
                 && fbText.contains("## Game log"), fb.code + " " + fb.out);
@@ -736,6 +740,9 @@ final class AutoTest {
             check("edit on disk + sf wait -> the swap's result", w.code == 0 && w.out.startsWith("done") && w.out.contains("redefined")
                     && waitForLog(gameLog, "[SF-PROBE] vB", 15), w.code + " " + w.out);
             var none = sf(dir, "wait", "5");
+            // a file an earlier step put back can reach the IDE seconds late (Linux without a native watcher) and its
+            // reload lands in this window: that is real work, so sf wait reports it; ask once more on a quiet game
+            if (!none.out.startsWith("nothing to wait for") && none.out.contains("resources:") && !none.out.contains("hotswap")) none = sf(dir, "wait", "5");
             check("sf wait with nothing to do -> says so", none.code == 0 && none.out.startsWith("nothing to wait for"), none.out);
             onEdt(() -> p.setSwapOnSave(false));
             sleep(1500);
@@ -1241,6 +1248,11 @@ final class AutoTest {
             Files.writeString(json, original.replace("\"SkyMixin\"]", "\"SkyMixin\", \"SfNewMixin\"]"));
             sleep(1500);
             String why = p.hotswapper.addMixins(t, p.embedder.gamePid(), agentJarOf(p), json);
+            if (Jbr.find(t.profile().javaMajor()) == null) {   // a plain JVM takes no new members: a restart, said as such
+                check("new mixin added without the JetBrains Runtime -> restart needed, nothing half applied",
+                        why != null && why.contains("JetBrains Runtime"), why);
+                return;
+            }
             check("new mixin added to mixins.json -> applied to its loaded target, no restart",
                     why == null && p.hotswapper.lastMixins.contains("applied to " + probeClassOf(probe)) && waitForLog(gameLog, "-mixin", 15),
                     why + " " + p.hotswapper.lastMixins);

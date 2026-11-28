@@ -268,6 +268,15 @@ final class Bridge {
     /** When the latest work an sf wait / sf swap reported ended. */
     private volatile long reportedEnd;
 
+    /**
+     * Log lines of a swap that sent nothing (the IDE noticing a change the watcher already swapped): "no class changed",
+     * with at most the removed lambdas it notes as kept on the way. Not what an sf wait waits for.
+     */
+    static boolean nothingSwapped(List<String> lines) {
+        return lines.stream().anyMatch(l -> l.endsWith("hotswap: no class changed"))
+                && lines.stream().allMatch(l -> l.endsWith("hotswap: no class changed") || l.contains("hotswap: kept ["));
+    }
+
     private String waitForWork(int seconds, int startSeconds, Runnable kick) throws Exception {
         long from = p.journalSeq(), activity = p.activity();
         long end = System.currentTimeMillis() + seconds * 1000L, startBy = System.currentTimeMillis() + startSeconds * 1000L;
@@ -276,7 +285,10 @@ final class Bridge {
         // (not one an earlier sf wait has already reported)
         long ended = p.lastWorkEndMillis();
         if (kick == null && !started && ended > reportedEnd && System.currentTimeMillis() - ended < 5000
-                && !p.journalSince(p.lastWorkStartSeq()).stream().allMatch(l -> l.endsWith("hotswap: no class changed"))) { started = true; from = p.lastWorkStartSeq(); }
+                && !nothingSwapped(p.journalSince(p.lastWorkStartSeq()))) { started = true; from = p.lastWorkStartSeq(); }
+        // sf swap right after a save: the watcher may have swapped it before the request came, and the forced swap then
+        // finds nothing. That earlier swap is the one to report.
+        long prevStart = p.lastWorkStartSeq(), kickedAt = System.currentTimeMillis();
         if (kick != null) { livePid(); kick.run(); }
         long quietSince = System.currentTimeMillis(), lastSeq = from;
         while (System.currentTimeMillis() < end) {
@@ -287,7 +299,7 @@ final class Bridge {
             if (!started && System.currentTimeMillis() > startBy) break;
             if (started && p.busy() == 0 && System.currentTimeMillis() - quietSince > 1000) {
                 // a swap with nothing in it (the IDE noticing a change the watcher already swapped): not what is waited for
-                if (kick == null && p.journalSince(from).stream().allMatch(l -> l.endsWith("hotswap: no class changed"))) {
+                if (kick == null && nothingSwapped(p.journalSince(from))) {
                     reportedEnd = Math.max(reportedEnd, p.lastWorkEndMillis());
                     from = p.journalSeq(); activity = p.activity(); started = false;
                     continue;
@@ -296,6 +308,10 @@ final class Bridge {
             }
         }
         var lines = p.journalSince(from);
+        if (kick != null && started && p.busy() == 0 && nothingSwapped(lines) && ended > reportedEnd && kickedAt - ended < 5000) {
+            var earlier = p.journalSince(prevStart);
+            if (!nothingSwapped(earlier)) lines = earlier;
+        }
         if (!started) return "nothing to wait for: no swap, reload or restart started in " + startSeconds + " s\n" + status();
         if (p.busy() > 0) throw new Failure("still running after " + seconds + " s\n" + String.join("\n", lines));
         String text = String.join("\n", lines);
@@ -313,8 +329,9 @@ final class Bridge {
         var lines = awaitFile(done, 15);
         String first = lines.isEmpty() ? "" : lines.get(0).strip(), said = lines.size() > 1 ? lines.get(1) : "";
         Files.deleteIfExists(done);
+        // the server runs any line and answers a bad one with an error message (red, in the game's language): "refused"
+        if (first.equals("refused")) throw new Failure(said.isEmpty() ? "the game refused the command" : said.replace(" | ", "\n"));
         if (!first.equals("done")) throw new Failure(first + (said.isEmpty() ? "" : ": " + said));
-        // the server runs any line and answers a bad one with an error message, not a failure
         if (said.contains("Unknown or incomplete command") || said.contains("<--[HERE]") || said.startsWith("Incorrect argument"))
             throw new Failure(said.replace(" | ", "\n"));
         return said.isEmpty() ? "done (the command said nothing)" : said.replace(" | ", "\n");

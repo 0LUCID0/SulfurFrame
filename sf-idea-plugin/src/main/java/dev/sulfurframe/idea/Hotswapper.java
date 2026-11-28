@@ -264,6 +264,9 @@ final class Hotswapper {
             String refused = mixinChanges(before, after, live, added, removed);
             if (refused != null) return name + " changed (" + refused + ")";
             if (added.isEmpty() && removed.isEmpty()) return null;
+            // a mixin in or out adds or removes members of its targets (handlers, unique fields): a plain JVM refuses that
+            if (Jbr.find(t.profile().javaMajor()) == null)
+                return name + " changed (mixins added or removed need the JetBrains Runtime to apply while the game runs)";
             String pkg = after.has("package") ? after.get("package").getAsString() : "";
             if (!removed.isEmpty()) {
                 var classes = new LinkedHashSet<String>();
@@ -891,6 +894,14 @@ final class Hotswapper {
 
     private void collectChanged(List<Path> changed, List<String> startup, Set<String> constantOwners, Workspace.Target t) throws IOException {
         Map<Path, Long> now = scan(t);
+        // anonymous classes keep the names the game knows them by (javac renumbers them in source order); files rewritten
+        try {
+            var renamed = AnonNames.align(now, snapshot, classBytes);
+            if (!renamed.isEmpty()) {
+                log.accept("hotswap: anonymous classes keep their names " + renamed + " (javac numbered them anew; objects made before the swap keep their code)");
+                now = scan(t);
+            }
+        } catch (Throwable e) { log.accept("hotswap: anonymous class names not checked (" + e + ")"); }
         for (var e : now.entrySet()) {
             Path c = e.getKey();
             Long before = snapshot.get(c);

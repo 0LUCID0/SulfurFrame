@@ -35,7 +35,7 @@ say "== release check $(date '+%Y-%m-%d %H:%M'), $(git rev-parse --short HEAD)$(
 
 # ---- gradle
 tasks="buildPlugin check"; [ $QUICK = 0 ] && tasks="$tasks verifyPlugin"
-rm -rf poc/agent/build sf-idea-plugin/build/classes sf-idea-plugin/build/resources sf-idea-plugin/build/tmp 2>/dev/null   # stale locks
+rm -rf poc/agent/build sf-idea-plugin/build/classes sf-idea-plugin/build/resources sf-idea-plugin/build/tmp sf-idea-plugin/build/reports/pluginVerifier 2>/dev/null   # stale locks
 if ./gradlew $tasks --no-build-cache --console=plain -q > "$OUT/gradle.log" 2>&1; then
   say "gradle: ok ($(grep -c '^PASS' "$OUT/gradle.log") fixture checks$( [ $QUICK = 0 ] && grep -q 'Compatible' "$OUT/gradle.log" && echo ', verifier: '"$(grep -m1 -o 'Compatible[^\r]*' "$OUT/gradle.log")"))"
   [ $QUICK = 0 ] && ! grep -q ": Compatible$" "$OUT/gradle.log" && grep -q "Compatible\." "$OUT/gradle.log" && { say "  verifier reports API problems (see $OUT/gradle.log)"; FAILED=1; }

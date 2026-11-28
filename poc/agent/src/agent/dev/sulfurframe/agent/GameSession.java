@@ -85,12 +85,13 @@ final class GameSession {
                             Object cm = server.getClass().getMethod(commands).invoke(server);
                             Object src = server.getClass().getMethod(source).invoke(server);
                             final List<String> said = new ArrayList<String>();
-                            src = capturing(src, said);
+                            final boolean[] refused = new boolean[1];
+                            src = capturing(src, said, refused);
                             for (Method m : cm.getClass().getMethods()) {
                                 if (m.getName().equals(run) && m.getParameterTypes().length == 2 && m.getParameterTypes()[1] == String.class) {
                                     m.invoke(cm, src, command);
                                     SfHooks.log("session: ran /" + command + (said.isEmpty() ? "" : " -> " + said));
-                                    done(doneFile, "done", String.join(" | ", said));
+                                    done(doneFile, refused[0] ? "refused" : "done", String.join(" | ", said));
                                     return;
                                 }
                             }
@@ -117,9 +118,9 @@ final class GameSession {
     /**
      * The command source with an output that also keeps what the command says (feedback and errors, as plain text):
      * the server's own output does not reliably reach the log. Same source otherwise (withOutput); unchanged if that
-     * cannot be done.
+     * cannot be done. {@code refused}: the command sent an error (sendError: the whole message red, in any language).
      */
-    private static Object capturing(final Object source, final List<String> said) {
+    private static Object capturing(final Object source, final List<String> said, final boolean[] refused) {
         try {
             for (Method with : source.getClass().getMethods()) {
                 if (!(with.getName().equals("withOutput") || with.getName().equals("withSource")) || with.getParameterTypes().length != 1) continue;
@@ -131,6 +132,7 @@ final class GameSession {
                         if (args != null && args.length == 1 && args[0] != null && m.getReturnType() == void.class) {
                             Object text = args[0];
                             try { said.add(String.valueOf(text.getClass().getMethod("getString").invoke(text))); } catch (Throwable t) { said.add(String.valueOf(text)); }
+                            if (isError(text)) refused[0] = true;
                         }
                         if (m.getName().equals("hashCode")) return System.identityHashCode(proxy);
                         if (m.getName().equals("equals")) return proxy == args[0];
@@ -142,6 +144,15 @@ final class GameSession {
             }
         } catch (Throwable ignored) { }
         return source;
+    }
+
+    /** A message as sendError sends it: its own style red (TextColor's name "red", Yarn and Mojang names alike). */
+    private static boolean isError(Object text) {
+        try {
+            Object style = text.getClass().getMethod("getStyle").invoke(text);
+            Object color = style.getClass().getMethod("getColor").invoke(style);
+            return color != null && "red".equals(String.valueOf(color));
+        } catch (Throwable t) { return false; }
     }
 
     /**
