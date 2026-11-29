@@ -621,6 +621,13 @@ Runtime (new fields) needs it here too.
   code dropped (same name and type, so the JVM keeps a static field's value): objects made before the swap (a draw
   callback of an open screen) still call it, and without it the game crashed with NoSuchMethodError. The new code does
   not use it; the log says "hotswap: kept [...]".
+- **Anonymous class names (`AnonNames`, 0.3.1):** javac numbers a class's anonymous classes `Outer$1`, `Outer$2` in
+  source order, so one added in front renumbers the others, and after the swap an object made earlier would run the
+  new class's code under its old name. Before sending, the anonymous classes javac just wrote are renamed: the same
+  code as one the game has (compared without names and line numbers) takes its name; otherwise the javac name, if no
+  such class took it (an edited class keeps its name and its objects run the edit); otherwise a new name `Outer$sfN`.
+  Every class file of the source file is rewritten with these names. The log says "hotswap: anonymous classes keep
+  their names {...}".
 - **World data (dynamic registries):** when a file the server reads only when a world opens changes (`data/<ns>/worldgen/`,
   `damage_type/`, `enchantment/`...), the world is left and opened again instead of `/reload`, without quitting the game
   (after any resource reload has finished).

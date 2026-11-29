@@ -40,6 +40,8 @@ Exit code 3 means nobody answered, and the message says why: there is no session
    - `resources: N file(s) copied: ...`: resources from any module of the run went into the game. Assets and data
      reloaded, or only the language if only translation files (`assets/<ns>/lang/*.json`) changed.
    - `hotswap: kept [lambda$...]`: a lambda you removed stays in the game for objects made before the swap. This is normal.
+   - `hotswap: anonymous classes keep their names {...}`: you added an anonymous class in front of another; the class
+     files were renamed so existing objects keep their own code. This is normal.
    - `restart needed: ...`: this change cannot go into a running JVM (see below). Run `sf restart`.
    - `compile failed` or other errors: fix the code. Nothing was sent.
 3. Check the effect:

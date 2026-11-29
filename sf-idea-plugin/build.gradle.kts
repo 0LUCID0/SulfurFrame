@@ -56,7 +56,25 @@ intellijPlatform {
             untilBuild = provider { null }
         }
         changeNotes = """
-            <p><b>0.3.0</b>: Fabric 1.21.1, everything a running JVM allows (a long-lived base while other versions and
+            <p><b>0.3.1</b></p>
+            <ul>
+              <li>Mixins taken out of a <code>*.mixins.json</code> leave the running game (with the JetBrains Runtime);
+                  other mixins on the same class stay. Mixins added while the game runs now really apply.</li>
+              <li>Anonymous classes keep their names across a swap: one added in front of another no longer makes
+                  existing objects run the new class's code.</li>
+              <li>Reflection keeps working when a swap adds a field in front of others (Gson read a neighbour, and the
+                  game could crash).</li>
+              <li>A save made while a swap runs is compiled again when it ends, instead of being dropped.</li>
+              <li>A module the game loads as a jar older than its classes: the restart builds the jar again through
+                  Gradle, and a swap says which classes still come from the old jar.</li>
+              <li><code>sf run</code> works after IntelliJ installed the plugin (the class path was not written);
+                  <code>sf swap</code> reports the swap the file watcher already made; <code>sf cmd</code> fails when
+                  the game answers with an error.</li>
+              <li>An agent's feedback report can go to the developers: a notification or <code>sf feedback send</code>
+                  opens a GitHub issue page filled in (personal names and paths removed), and nothing is posted until
+                  you press Submit there.</li>
+            </ul>
+            <p><b>0.3.0</b>:Fabric 1.21.1, everything a running JVM allows (a long-lived base while other versions and
             loaders come next).</p>
             <ul>
               <li>Startup code in the running game: new blocks, items and entries of every registry, a changed
