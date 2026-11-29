@@ -119,6 +119,17 @@ sed -i 's/    static void register() {/    public static final Block SF_HOT = ne
 out=$(sh "$sfbin" wait); sleep 2
 put=$(sh "$sfbin" cmd execute as @p at @s run setblock "~2" "~" "~2" showcase:sf_hot_block); prc=$?
 check "block registered in the running game -> placed in the world" $([ $prc = 0 ] && echo 0 || echo 1) "$prc $put / $(echo "$out" | grep registration | tail -1 | cut -c1-100)"
+# a save while a swap runs: that swap compiled before the save, so it is compiled again when the swap ends (it was
+# dropped before 6213a90). The first save adds a field, so its swap recompiles the callers and runs long enough.
+nl=$(grep -c "already running" "$log")
+printf 'package dev.sulfurframe.showcase;\n\nfinal class SfSoakProbe {\n    static int f0;\n\n    static String n() { return "sA"; }\n}\n' > "$pkg/SfSoakProbe.java"
+sleep 0.7
+printf 'package dev.sulfurframe.showcase;\n\nfinal class SfSoakProbe {\n    static int f0;\n\n    static String n() { return "sB"; }\n}\n' > "$pkg/SfSoakProbe.java"
+out=$(sh "$sfbin" wait); sleep 6
+ran=$(( $(grep -c "already running" "$log") - nl ))
+check "a save while a swap runs -> compiled again when that swap ends, the later save running" \
+  $([ $ran -gt 0 ] && lastprobe | grep -q " sB$" && echo 0 || echo 1) \
+  "$(lastprobe) / 'already running' $ran time(s) / $(echo "$out" | grep hotswap | tail -1 | cut -c1-100)"
 if [ -n "${SF_SOAK:-}" ] && [ "${SF_SOAK:-0}" -gt 0 ]; then
   # the same class swapped SF_SOAK times: class metadata and heap after a full GC must level off
   pid=$(sh "$sfbin" status | sed -n 's/.*pid \([0-9]*\).*/\1/p' | head -1)

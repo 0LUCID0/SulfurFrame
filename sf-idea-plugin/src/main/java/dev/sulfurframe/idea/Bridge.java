@@ -308,6 +308,8 @@ final class Bridge {
             }
         }
         var lines = p.journalSince(from);
+        // the time ran out right after a swap with nothing in it (before the quiet second that skips it above)
+        if (kick == null && started && p.busy() == 0 && nothingSwapped(lines)) started = false;
         if (kick != null && started && p.busy() == 0 && nothingSwapped(lines) && ended > reportedEnd && kickedAt - ended < 5000) {
             var earlier = p.journalSince(prevStart);
             if (!nothingSwapped(earlier)) lines = earlier;

@@ -721,6 +721,24 @@ final class AutoTest {
         check("sf feedback -> saved locally with the game's state", fbText.contains("self-test: the bridge flow") && fbText.contains("game: running")
                 && fbText.contains("## Game log"), fb.code + " " + fb.out);
         if (fbFile != null) Files.deleteIfExists(fbFile);
+        // sf run (no IDE) starts the host from the class path this IDE wrote: IntelliJ's plugin class loader gives no
+        // code source, which once left it unwritten (ClassNotFoundException: HeadlessHost)
+        Path cpFile = Bridge.BIN.resolve("host.classpath.txt");
+        String cpLine = Files.exists(cpFile) ? Files.readString(cpFile).strip() : "";
+        var cpUrls = new ArrayList<java.net.URL>();
+        boolean cpOk = !cpLine.isEmpty();
+        for (String e : cpLine.isEmpty() ? new String[0] : cpLine.split(java.io.File.pathSeparator)) {
+            Path ep = Path.of(e);
+            cpOk &= Files.exists(ep);
+            cpUrls.add(ep.toUri().toURL());
+        }
+        String hostLoad;
+        try (var cl = new java.net.URLClassLoader(cpUrls.toArray(new java.net.URL[0]), ClassLoader.getPlatformClassLoader())) {
+            Class.forName("dev.sulfurframe.idea.HeadlessHost", false, cl);
+            for (String hc : Bridge.HOST_CLASSES) Class.forName(hc, false, cl);
+            hostLoad = "ok";
+        } catch (Throwable e) { hostLoad = e.toString(); }
+        check("sf run class path written by the IDE -> HeadlessHost, Gson and ASM load from it", cpOk && "ok".equals(hostLoad), cpLine + " / " + hostLoad);
         if ("bridge".equals(System.getProperty("sulfurframe.autotest.only"))) {   // sf test from a terminal: one quick flow
             var tst = sf(dir, "test", "settings");
             check("sf test settings -> the runtime test ran on this game", tst.code == 0 && tst.out.contains("PASS ") && tst.out.endsWith("failures: 0"), tst.code + " " + tst.out);

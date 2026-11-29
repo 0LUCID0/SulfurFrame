@@ -134,6 +134,32 @@ public class StartupCodeSelfTest {
             expect("anonymous class edited in place -> nothing renamed", AnonNames.align(now3, snap3, game3), Map.of());
         } catch (java.io.IOException e) { failures.add("anonymous names: " + e); }
 
+        // a module the game loads as a jar (<project>/build/libs/x.jar) older than its compiled classes: a direct
+        // restart would run the old jar, so it goes through Gradle; a swap of its classes names the jar
+        try {
+            java.nio.file.Path root = java.nio.file.Files.createTempDirectory("sf-jar");
+            java.nio.file.Path build = root.resolve("core/logic/build");
+            java.nio.file.Path cls = build.resolve("classes/java/main/x/Maze.class");
+            java.nio.file.Path jar = build.resolve("libs/logic-0.1.jar");
+            java.nio.file.Path other = root.resolve("lib/minecraft.jar");
+            for (var f : List.of(cls, jar, other)) { java.nio.file.Files.createDirectories(f.getParent()); java.nio.file.Files.write(f, new byte[]{1}); }
+            // the class path in a java argument file, as Gradle writes it: quoted, backslashes escaped
+            java.nio.file.Path argFile = root.resolve("args.txt");
+            String cp = jar + java.io.File.pathSeparator + other;
+            java.nio.file.Files.writeString(argFile, "-Dx=1 -cp \"" + cp.replace("\\", "\\\\") + "\"\n");
+            var spec = new QuickRelaunch.Spec("k", "java", "", List.of("@" + argFile), "Main", List.of(), 0, root, Map.of(), 1L);
+            expect("class path read from an argument file", QuickRelaunch.classpath(spec), List.of(jar, other));
+            long t = System.currentTimeMillis() - 60_000;
+            java.nio.file.Files.setLastModifiedTime(jar, java.nio.file.attribute.FileTime.fromMillis(t));
+            java.nio.file.Files.setLastModifiedTime(cls, java.nio.file.attribute.FileTime.fromMillis(t + 10_000));
+            String stale = QuickRelaunch.staleJar(spec);
+            expect("project jar older than its classes -> restart through Gradle", stale != null && stale.contains("logic-0.1.jar") && stale.contains("logic"), true);
+            java.nio.file.Files.setLastModifiedTime(cls, java.nio.file.attribute.FileTime.fromMillis(t - 10_000));
+            expect("project jar newer than its classes -> the direct restart", QuickRelaunch.staleJar(spec), null);
+            expect("a swap of its classes names the jar", QuickRelaunch.jarsOf(spec, List.of(cls)), Set.of(jar));
+            expect("a jar that is not a project's own (no build/classes) -> ignored", QuickRelaunch.buildDirOfJar(other), null);
+        } catch (java.io.IOException e) { failures.add("project jars: " + e); }
+
         // lambda names: javac numbers lambdas per enclosing method; one added in front of another renumbers it, and an
         // existing object of the old lambda$a$0 would run the new lambda's body. The old ones keep their names.
         String lam = "package t; public class L { public static Runnable a() { %s return () -> System.out.print(\"%s\"); }"
