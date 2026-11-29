@@ -56,6 +56,12 @@ intellijPlatform {
             untilBuild = provider { null }
         }
         changeNotes = """
+            <p><b>0.3.2</b></p>
+            <ul>
+              <li>The IDE no longer freezes when the game window appears: the class files of the build are read in the
+                  background (a large project froze IntelliJ for seconds at every start). A swap right after the start
+                  waits for that.</li>
+            </ul>
             <p><b>0.3.1</b></p>
             <ul>
               <li>Mixins taken out of a <code>*.mixins.json</code> leave the running game (with the JetBrains Runtime);

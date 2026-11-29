@@ -207,8 +207,11 @@ final class SulfurPanel extends JPanel implements GameHost {
                 if (debugPort > 0) jvm.add(DebugAttach.jdwpArg(debugPort));
                 jvm.addAll(DevMods.jvmArgs(project, t, this::log));
                 launcher.setExtraJvmArgs(jvm);
+                // the snapshot reads every class file of the build: off the EDT (a large project on a slow disk froze
+                // the IDE for 19 s there)
                 java.util.function.BiConsumer<Long, Long> onWindow = (pid, hwnd) -> SwingUtilities.invokeLater(() -> {
-                    embedder.attach(pid); hotswapper.snapshot(t);
+                    embedder.attach(pid);
+                    Thread.ofPlatform().daemon().name("sf-snapshot").start(() -> hotswapper.snapshot(t));
                     startStats(pid);
                     TempWorlds.unpinAll();
                     if (debugPort > 0) DebugAttach.attach(project, debugPort, this::log);

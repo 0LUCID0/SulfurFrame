@@ -514,15 +514,22 @@ final class Hotswapper {
 
     /** Remember the current class files (call when the game starts, so the first swap only sends what changed since). */
     void snapshot(Workspace.Target t) {
-        try {
-            snapshot = scan(t);
-            sourcesSince = System.currentTimeMillis();
-            classBytes.clear();
-            for (Path p : snapshot.keySet()) classBytes.put(p, Files.readAllBytes(p));   // a mod's classes: small
-        } catch (IOException e) { snapshot = null; }
-        snapshotMetadata(t);
+        // off the EDT: it reads every class file. A swap that starts meanwhile waits for it (snapLock).
+        synchronized (snapLock) {
+            try {
+                long since = System.currentTimeMillis();
+                snapshot = scan(t);
+                sourcesSince = since;
+                classBytes.clear();
+                for (Path p : snapshot.keySet()) classBytes.put(p, Files.readAllBytes(p));
+            } catch (IOException e) { snapshot = null; }
+            snapshotMetadata(t);
+        }
         fast.prepareAsync(t);   // ask Gradle for the class path once, in the background
     }
+
+    /** Held while a snapshot is taken, so a swap never compares against half of one. */
+    private final Object snapLock = new Object();
 
     /**
      * Mod metadata sources as they were when this game started, so a later change can be filled in without Gradle
@@ -632,6 +639,7 @@ final class Hotswapper {
         again.set(false);   // this swap compiles every save made before it
         try {
             long t0 = System.currentTimeMillis();
+            synchronized (snapLock) { }   // the game just started and its snapshot is being taken: wait for it
             boolean fresh = snapshot == null;   // attached without a snapshot: don't know which sources changed
             if (fresh) snapshot = scan(t);
             adoptNewClassFiles(t);

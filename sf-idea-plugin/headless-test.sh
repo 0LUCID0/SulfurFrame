@@ -120,11 +120,14 @@ out=$(sh "$sfbin" wait); sleep 2
 put=$(sh "$sfbin" cmd execute as @p at @s run setblock "~2" "~" "~2" showcase:sf_hot_block); prc=$?
 check "block registered in the running game -> placed in the world" $([ $prc = 0 ] && echo 0 || echo 1) "$prc $put / $(echo "$out" | grep registration | tail -1 | cut -c1-100)"
 # a save while a swap runs: that swap compiled before the save, so it is compiled again when the swap ends (it was
-# dropped before 6213a90). The first save adds a field, so its swap recompiles the callers and runs long enough.
+# dropped before 6213a90). Saves 0.6 s apart, each adding or removing a field (a swap that recompiles the callers,
+# ~1 s): the watcher fires 0.4 s after a save, so the next save lands while that swap runs. The last one says sB.
 nl=$(grep -c "already running" "$log")
-printf 'package dev.sulfurframe.showcase;\n\nfinal class SfSoakProbe {\n    static int f0;\n\n    static String n() { return "sA"; }\n}\n' > "$pkg/SfSoakProbe.java"
-sleep 0.7
-printf 'package dev.sulfurframe.showcase;\n\nfinal class SfSoakProbe {\n    static int f0;\n\n    static String n() { return "sB"; }\n}\n' > "$pkg/SfSoakProbe.java"
+for s in sA1 sA2 sA3 sA4 sB; do
+  f=$([ "$s" = sA2 ] || [ "$s" = sA4 ] && echo 1 || echo 0)
+  printf 'package dev.sulfurframe.showcase;\n\nfinal class SfSoakProbe {\n    static int f%s;\n\n    static String n() { return "%s"; }\n}\n' "$f" "$s" > "$pkg/SfSoakProbe.java"
+  sleep 0.6
+done
 out=$(sh "$sfbin" wait); sleep 6
 ran=$(( $(grep -c "already running" "$log") - nl ))
 check "a save while a swap runs -> compiled again when that swap ends, the later save running" \
