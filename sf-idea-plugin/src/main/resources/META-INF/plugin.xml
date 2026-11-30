@@ -34,7 +34,7 @@
          <a href="https://github.com/0LUCID0/SulfurFrame">Source (MIT)</a></p>
       <p>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
     ]]></description>
-    <idea-version since-build="263"/>
+    <idea-version since-build="261"/>
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.java</depends>
     <extensions defaultExtensionNs="com.intellij">

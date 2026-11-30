@@ -92,6 +92,9 @@ final class SourceWatcher implements AutoCloseable {
             while (true) {
                 WatchKey key = ws.take();
                 Path dir = dirs.get(key);
+                // IntelliJ 2026.1's file system hands out a wrapper key from take() but the JDK's own key from register():
+                // the lookup missed and every change was dropped. The key's folder is the same either way.
+                if (dir == null && key.watchable() instanceof Path w) dir = Path.of(w.toString());
                 for (WatchEvent<?> ev : key.pollEvents()) {
                     if (dir == null || !(ev.context() instanceof Path rel)) continue;
                     Path p = dir.resolve(rel);

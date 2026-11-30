@@ -169,7 +169,10 @@ intellijPlatform {
     }
     pluginVerification {
         ides {
-            if (ideaHome != null) local(file(ideaHome))
+            // older IDEs too: -PverifyVersions=2025.3,2026.1 (with -PsinceBuild low enough to cover them)
+            val extra = providers.gradleProperty("verifyVersions").orNull?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+            if (extra != null) extra.forEach { create(IntelliJPlatformType.IntellijIdea, it) }
+            else if (ideaHome != null) local(file(ideaHome))
             else create(IntelliJPlatformType.IntellijIdea, providers.gradleProperty("platformVersion"))
         }
     }
