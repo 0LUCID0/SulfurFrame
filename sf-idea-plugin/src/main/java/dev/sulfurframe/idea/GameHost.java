@@ -34,6 +34,9 @@ interface GameHost {
     void hotswapAsync();
     void restartAsync();
 
+    /** The disruption rules: asks the player before a step that breaks into what they are doing. */
+    Disruption disruption();
+
     /**
      * Start the game when none runs, as Run client does (through Gradle, so a build change is built), into the save
      * folder {@code world} when not empty. Returns at once; throws Failure when it cannot start. Only the IDE: sf run

@@ -92,6 +92,13 @@ When the game has to be stopped before the change (a Gradle build of the mod, a 
 when the build changed, back into the world played last, and waits until the game is up. `sf restart` needs a running
 game; `sf runclient` needs one that is not running.
 
+`sf restart` and `sf quit` break into the player's game, so SulfurFrame asks them first, in the game's chat and in
+IntelliJ, and the command waits for the answer (up to 2 minutes). Exit code 1 with "the player has not allowed it yet"
+means they chose Later or did not answer: the step waits (`sf status` shows "waiting for the player: ...") and happens
+when they say so. Do not repeat the command to push it; tell the user what is waiting and why. A change of world data
+made on disk (worldgen, dimensions, damage types...) is asked about the same way before the world is reopened; your
+code changes still swap in meanwhile.
+
 Everything else applies live: method bodies, new fields and methods, new classes, new blocks, items and entities, a
 changed `onInitialize`, new enum constants, new and removed mixins, added access widener entries, assets, data and translations.
 Code in a method that is already running (a loop) keeps the old version until it returns.
@@ -117,6 +124,6 @@ Examples worth reporting:
 
 ## Do not
 
-- Do not `sf quit` or `sf restart` a game the user started and is playing in without saying so.
+- Do not `sf quit` or `sf restart` a game the user is playing in without saying why in your reply (they are asked in the game), and do not repeat it after exit code 1.
 - Do not edit files under the run folder (`run/`) or the IDE's settings to make SulfurFrame behave.
 - `sf test` is for SulfurFrame's own demo mod, not for your project.

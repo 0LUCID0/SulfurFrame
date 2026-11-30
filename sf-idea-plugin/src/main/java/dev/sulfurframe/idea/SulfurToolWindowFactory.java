@@ -48,6 +48,15 @@ public final class SulfurToolWindowFactory implements ToolWindowFactory, DumbAwa
                             if (ev instanceof com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent) offer.accept(ev.getPath());   // VFS paths always use '/'
                     }
                 });
+        // a save from the IDE's editor is the person's own change; one seen only on disk came from outside (an agent,
+        // another editor, git): the disruption rules ask before breaking into the game for that one
+        project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(com.intellij.AppTopics.FILE_DOCUMENT_SYNC,
+                new com.intellij.openapi.fileEditor.FileDocumentManagerListener() {
+                    @Override public void beforeDocumentSaving(com.intellij.openapi.editor.Document document) {
+                        var vf = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getFile(document);
+                        if (vf != null && vf.isInLocalFileSystem()) panel.savedInIde(vf.toNioPath());
+                    }
+                });
         panel.watchSources(f -> offer.accept(f.toString().replace('\\', '/')));
         Disposer.register(toolWindow.getDisposable(), panel::stopWatchingSources);
     }

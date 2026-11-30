@@ -9,7 +9,19 @@ import com.intellij.ide.util.PropertiesComponent;
 public final class Settings {
     static final String HOTSWAP_ON_SAVE = "sulfurframe.hotswapOnSave", SHARED_WORLDS = "sulfurframe.sharedInstance",
             DEBUG = "sulfurframe.debug", KEEP_RATIO = "sulfurframe.keepRatio", CODING_FPS = "sulfurframe.codingFps",
-            AGENT_BRIDGE = "sulfurframe.agentBridge";
+            AGENT_BRIDGE = "sulfurframe.agentBridge", ASK_BRIEF = "sulfurframe.askBrief", ASK_OWN = "sulfurframe.askOwnSaves",
+            ASK_WAIT = "sulfurframe.askWaitSeconds";
+
+    // the disruption rules (Disruption): what is asked before it breaks into the game
+    /** Also ask before a step that only covers the game for a few seconds (a full resource reload). */
+    public static boolean askBrief() { return get(ASK_BRIEF, false); }
+    /** Also ask when the person saved the file in the IDE themselves. */
+    public static boolean askOwnSaves() { return get(ASK_OWN, false); }
+    /** How long a question waits for an answer before the step is put off. */
+    public static int askWaitSeconds() {
+        try { return PropertiesComponent.getInstance().getInt(ASK_WAIT, 120); } catch (Throwable outsideIde) { return 120; }
+    }
+    static void setAskWaitSeconds(int s) { PropertiesComponent.getInstance().setValue(ASK_WAIT, s, 120); }
 
     public static boolean hotswapOnSave() { return get(HOTSWAP_ON_SAVE, true); }
     public static boolean sharedWorlds() { return get(SHARED_WORLDS, false); }

@@ -9,8 +9,8 @@ import java.awt.*;
 /** Settings | Tools | SulfurFrame. Switches are IDE-wide; the dev mods list can also be kept per project. */
 public final class SulfurConfigurable implements Configurable {
     private final Project project;
-    private JCheckBox hotswapOnSave, sharedWorlds, keepRatio, capFps, agentBridge;
-    private JSpinner codingFps;
+    private JCheckBox hotswapOnSave, sharedWorlds, keepRatio, capFps, agentBridge, askBrief, askOwn;
+    private JSpinner codingFps, askWait;
     private DevModsEditor devMods;
 
     public SulfurConfigurable(Project project) { this.project = project; }
@@ -32,11 +32,29 @@ public final class SulfurConfigurable implements Configurable {
         general.setLayout(new BoxLayout(general, BoxLayout.Y_AXIS));
         for (JComponent c : new JComponent[]{hotswapOnSave, sharedWorlds, keepRatio, fpsRow, agentBridge}) { c.setAlignmentX(0); general.add(c); }
         general.setBorder(BorderFactory.createTitledBorder("Game"));
+
+        // the disruption rules: what is asked before it breaks into what the player is doing
+        var askNote = new JLabel("<html>Reopening the world and restarting or quitting the game are asked first, in the game's chat and here,"
+                + " when an agent or a change outside the IDE causes them. No answer means not now.</html>");
+        askBrief = new JCheckBox("Also ask before a full resource reload (a loading screen for a few seconds)");
+        askOwn = new JCheckBox("Also ask when I saved the file in the IDE myself");
+        askWait = new JSpinner(new SpinnerNumberModel(120, 10, 3600, 10));
+        var waitRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        waitRow.add(new JLabel("Wait for an answer ")); waitRow.add(askWait); waitRow.add(new JLabel(" seconds, then keep it waiting in the chat"));
+        var ask = new JPanel();
+        ask.setLayout(new BoxLayout(ask, BoxLayout.Y_AXIS));
+        for (JComponent c : new JComponent[]{askNote, askBrief, askOwn, waitRow}) { c.setAlignmentX(0); ask.add(c); }
+        ask.setBorder(BorderFactory.createTitledBorder("Before SulfurFrame breaks into the game"));
+
+        var top = new JPanel();
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        top.add(general);
+        top.add(ask);
         devMods = new DevModsEditor(project);
         devMods.component.setBorder(BorderFactory.createTitledBorder("Dev mods"));
 
         var root = new JPanel(new BorderLayout(0, 8));
-        root.add(general, BorderLayout.NORTH);
+        root.add(top, BorderLayout.NORTH);
         root.add(devMods.component, BorderLayout.CENTER);
         reset();
         return root;
@@ -45,7 +63,8 @@ public final class SulfurConfigurable implements Configurable {
     @Override public boolean isModified() {
         return hotswapOnSave.isSelected() != Settings.hotswapOnSave() || sharedWorlds.isSelected() != Settings.sharedWorlds()
                 || keepRatio.isSelected() != Settings.keepRatio() || agentBridge.isSelected() != Settings.agentBridge()
-                || fps() != Settings.codingFps() || devMods.isModified();
+                || fps() != Settings.codingFps() || askBrief.isSelected() != Settings.askBrief() || askOwn.isSelected() != Settings.askOwnSaves()
+                || (Integer) askWait.getValue() != Settings.askWaitSeconds() || devMods.isModified();
     }
 
     @Override public void apply() {
@@ -53,6 +72,9 @@ public final class SulfurConfigurable implements Configurable {
         Settings.set(Settings.SHARED_WORLDS, sharedWorlds.isSelected(), false);
         Settings.set(Settings.KEEP_RATIO, keepRatio.isSelected(), true);
         Settings.set(Settings.AGENT_BRIDGE, agentBridge.isSelected(), true);
+        Settings.set(Settings.ASK_BRIEF, askBrief.isSelected(), false);
+        Settings.set(Settings.ASK_OWN, askOwn.isSelected(), false);
+        Settings.setAskWaitSeconds((Integer) askWait.getValue());
         Settings.setCodingFps(fps());
         var host = project == null ? null : PanelHost.of(project);
         devMods.apply(host == null ? null : host.panel::log);
@@ -64,6 +86,9 @@ public final class SulfurConfigurable implements Configurable {
         sharedWorlds.setSelected(Settings.sharedWorlds());
         keepRatio.setSelected(Settings.keepRatio());
         agentBridge.setSelected(Settings.agentBridge());
+        askBrief.setSelected(Settings.askBrief());
+        askOwn.setSelected(Settings.askOwnSaves());
+        askWait.setValue(Settings.askWaitSeconds());
         int f = Settings.codingFps();
         capFps.setSelected(f > 0);
         codingFps.setValue(f > 0 ? f : 15);

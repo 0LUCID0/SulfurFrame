@@ -62,7 +62,7 @@ public final class SfAgent {
         // "reload=assets+data" or "reload=lang": resources changed (the IDE copied them into the dev resource dir)
         // "world=<file>": write the open world's folder name; "quit": save and exit (IDE quick restart)
         // "register=<list file>": run changed registration code again, registering only what is new (RuntimeRegister)
-        String redefine = null, register = null, mixins = null, unmixins = null, rejoin = null, widen = null, save = null, reload = null, world = null, command = null, done = null, look = null, stats = null, shot = null;
+        String redefine = null, register = null, mixins = null, unmixins = null, rejoin = null, widen = null, save = null, reload = null, world = null, command = null, done = null, look = null, stats = null, shot = null, ask = null, clientCmd = null;
         boolean quit = false;
         StringBuilder rest = new StringBuilder();
         if (args != null) for (String kv : args.split(",")) {
@@ -81,9 +81,11 @@ public final class SfAgent {
             else if (kv.startsWith("look=")) look = kv.substring(5);
             else if (kv.startsWith("stats=")) stats = kv.substring(6);
             else if (kv.startsWith("shot=")) shot = kv.substring(5);
+            else if (kv.startsWith("ask=")) ask = kv.substring(4);
+            else if (kv.startsWith("clientcmd=")) clientCmd = new String(java.util.Base64.getDecoder().decode(kv.substring(10)), java.nio.charset.StandardCharsets.UTF_8);
             else if (!kv.isEmpty()) rest.append(rest.length() == 0 ? "" : ",").append(kv);
         }
-        if (redefine != null || register != null || mixins != null || unmixins != null || rejoin != null || widen != null || save != null || reload != null || world != null || quit || command != null || look != null || stats != null || shot != null) {
+        if (redefine != null || register != null || mixins != null || unmixins != null || rejoin != null || widen != null || save != null || reload != null || world != null || quit || command != null || look != null || stats != null || shot != null || ask != null || clientCmd != null) {
             if (!installed) install(rest.toString(), inst, attached);
             // with init code to run again, the redefinition happens inside that run (old listeners out first)
             if (register != null) RuntimeRegister.run(inst, register, redefine);
@@ -99,6 +101,8 @@ public final class SfAgent {
             if (look != null) LookAt.write(inst, look);
             if (stats != null) GameStats.start(inst, stats);
             if (shot != null) GameShot.take(inst, shot, done);   // "shot=<png>,done=<file>": a screenshot (agent bridge)
+            if (ask != null) GameAsk.ask(inst, ask);   // "ask=<question file>": ask the player in chat (disruption rules)
+            if (clientCmd != null) GameAsk.clientCommand(inst, clientCmd);   // "clientcmd=<base64>": a client command, as a chat click runs it (self-tests)
             if (quit) GameSession.quit();
             return;
         }

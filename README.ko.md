@@ -167,7 +167,7 @@ SulfurFrame이 `~/.sulfurframe/bin`에 작은 `sf` 명령을 둡니다(POSIX 셸
 | `sf cmd <명령어>` | 열린 월드에서 명령어 실행, 게임이 한 말 출력(게임이 거부하면 종료 코드 1) |
 | `sf look`, `sf stats`, `sf shot` | 조준점 대상, fps와 메모리, 스크린샷(PNG 경로) |
 | `sf log [n] [글자]` | 게임 로그의 마지막 줄 |
-| `sf restart`, `sf quit` | 같은 월드로 재시작(필요 없으면 Gradle 없이), 저장하고 종료 |
+| `sf restart`, `sf quit` | 같은 월드로 재시작(필요 없으면 Gradle 없이), 저장하고 종료. 에이전트의 재시작·종료는 먼저 게임 채팅과 IntelliJ에서 물음, Later를 고르면 대기 |
 | `sf runclient [--last-world \| --world W]` | 게임이 꺼져 있을 때 Run client처럼(Gradle 먼저) 시작, 마지막에 플레이한 월드나 W로 바로 들어감. 게임을 멈춰야 하는 변경에: `sf quit`, 변경, `sf runclient --last-world` |
 | `sf test [이름]` | 실행 중인 게임에 SulfurFrame 자체 런타임 테스트(데모 모드에서만) |
 | `sf run [--world W \| --last-world]` | **IntelliJ 없이**: 터미널에서 게임을 띄우고, 저장한 변경을 스왑하고, 위 명령에 답함 |

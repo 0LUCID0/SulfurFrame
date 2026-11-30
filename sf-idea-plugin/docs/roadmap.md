@@ -86,5 +86,7 @@ constants + re-applying Mixins). The restarts that remain fall into two groups b
   (since 1.20.2 the server can send a client back to the configuration phase); otherwise the connected SulfurFrame
   client rejoins by itself and others are asked.
 - The same rules for single player, where some of this already happens on its own (leaving and reopening the world
-  for changed world data, the resource reload screen): when the change came from outside the IDE (an agent) and the
-  player is busy in the game, wait or ask.
+  for changed world data, the resource reload screen): when the change came from outside the IDE (an agent), the
+  player is asked first.
+- The rules in detail: [disruption.md](disruption.md). The single-player half (asking in the chat and the IDE before
+  reopening the world or an agent's restart or quit) is done ahead of the server work.

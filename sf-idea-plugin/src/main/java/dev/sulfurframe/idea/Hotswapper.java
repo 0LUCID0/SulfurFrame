@@ -67,6 +67,26 @@ final class Hotswapper {
      * Files processResources expands (mod metadata) are left alone: they need a restart anyway.
      */
     boolean reloadResources(Workspace.Target t, long gamePid, Path agentJar, List<Path> files) {
+        return reloadResources(t, gamePid, agentJar, files, Disruption.Source.IDE);
+    }
+
+    /** Asks the player before a step that breaks in (reopening the world); null: never asks (tests). */
+    volatile Disruption disruption;
+
+    /** Leave the world and open it again (world data is read only when a world opens). "done" or why not. */
+    private String rejoin(long gamePid, Path agentJar) throws Exception {
+        Path done = agentJar.getParent().resolve("rejoin-" + gamePid + ".txt");
+        Files.deleteIfExists(done);
+        loadAgent(gamePid, agentJar, "codingFps=" + Settings.codingFps() + ",rejoin=" + done);
+        for (int i = 0; i < 300 && !Files.exists(done); i++) Thread.sleep(100);
+        String answer = Files.exists(done) ? Files.readString(done).strip() : "no answer";
+        lastRejoin = answer;
+        log.accept("resources: world data changed: " + (answer.equals("done") ? "left the world and opened it again" : "could not open the world again (" + answer + ")"));
+        return answer;
+    }
+
+    /** @param source who changed the files: the person in the IDE, or something outside it (asks before reopening the world) */
+    boolean reloadResources(Workspace.Target t, long gamePid, Path agentJar, List<Path> files, Disruption.Source source) {
         if (t == null || gamePid <= 0 || agentJar == null) return false;
         var sets = fast.sourceSets(t);
         if (sets == null) { log.accept("resources: class path not read yet (Run client first)"); return false; }
@@ -109,24 +129,31 @@ final class Hotswapper {
                     + (n > 12 ? " and " + (n - 12) + " more" : ""));
             if (worldData) {   // read only when a world opens: leave it and open it again (the game keeps running)
                 data = false;
-                Path done = agentJar.getParent().resolve("rejoin-" + gamePid + ".txt");
-                Files.deleteIfExists(done);
-                loadAgent(gamePid, agentJar, "codingFps=" + Settings.codingFps() + ",rejoin=" + done);
-                for (int i = 0; i < 300 && !Files.exists(done); i++) Thread.sleep(100);
-                String answer = Files.exists(done) ? Files.readString(done).strip() : "no answer";
-                lastRejoin = answer;
-                log.accept("resources: world data changed: " + (answer.equals("done") ? "left the world and opened it again" : "could not open the world again (" + answer + ")"));
-                if (!assets) { lastResources = "world data (" + n + " file(s))"; return answer.equals("done"); }
+                // that closes whatever the player has open: theirs to allow, unless they saved it in the IDE themselves
+                boolean now = disruption == null || disruption.request("rejoin", source, "Reopen the world to load changed world data",
+                        () -> { try { rejoin(gamePid, agentJar); } catch (Exception e) { log.accept("resources: could not open the world again: " + e); } });
+                if (!now) {
+                    lastRejoin = "put off";
+                    log.accept("resources: world data changed: reopening the world waits for the player");
+                    if (!assets) { lastResources = "world data (" + n + " file(s)), reopening the world put off"; return true; }
+                } else {
+                    String answer = rejoin(gamePid, agentJar);
+                    if (!assets) { lastResources = "world data (" + n + " file(s))"; return answer.equals("done"); }
+                }
             }
             // only translations: the language alone is read again (no full resource reload), and the open screen is
             // laid out again so text it fetched when it was built shows the new strings
             String what = langOnly ? "lang" : (assets ? "assets" : "") + (assets && data ? "+" : "") + (data ? "data" : "");
-            try {
-                var vm = com.sun.tools.attach.VirtualMachine.attach(Long.toString(gamePid));
-                try { vm.loadAgent(agentJar.toString(), "codingFps=" + Settings.codingFps() + ",reload=" + what); } finally { vm.detach(); }
-            } catch (com.sun.tools.attach.AgentLoadException e) {
-                if (!String.valueOf(e.getMessage()).endsWith(": 0")) throw e;
+            // a full reload covers the game with its loading screen for a few seconds: asked first only when the person
+            // chose so (Settings | Tools | SulfurFrame); the language alone is never asked about
+            if (!langOnly && Settings.askBrief() && disruption != null
+                    && !disruption.request("reload", source, "Reload resources (" + what + "; a loading screen for a few seconds)",
+                    () -> { try { reload(gamePid, agentJar, what); log.accept("resources: reload " + what); } catch (Exception e) { log.accept("resources failed: " + e); } })) {
+                lastResources = what + " (" + n + " file(s)), reload put off";
+                log.accept("resources: reload " + what + " waits for the player");
+                return true;
             }
+            reload(gamePid, agentJar, what);
             lastResources = what + " (" + n + " file(s))";
             log.accept(langOnly ? "resources: lang reloaded: " + n + " file(s) (language only, open screen laid out again)"
                     : "resources: reload " + what);
@@ -134,6 +161,16 @@ final class Hotswapper {
         } catch (Exception e) {
             log.accept("resources failed: " + e);
             return false;
+        }
+    }
+
+    /** Ask the agent to reload: "lang", "assets", "data" or "assets+data". */
+    private static void reload(long gamePid, Path agentJar, String what) throws Exception {
+        try {
+            var vm = com.sun.tools.attach.VirtualMachine.attach(Long.toString(gamePid));
+            try { vm.loadAgent(agentJar.toString(), "codingFps=" + Settings.codingFps() + ",reload=" + what); } finally { vm.detach(); }
+        } catch (com.sun.tools.attach.AgentLoadException e) {
+            if (!String.valueOf(e.getMessage()).endsWith(": 0")) throw e;
         }
     }
 

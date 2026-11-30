@@ -261,6 +261,8 @@ final class Bridge {
         if (!h.lastResult.isEmpty()) out.append("last swap: ").append(String.join(" | ", h.lastResult)).append('\n');
         if (!h.lastRegistration.isEmpty()) out.append("last init run: ").append(String.join(" | ", h.lastRegistration)).append('\n');
         if (!h.lastStartupChanges.isEmpty()) out.append("restart needed for: ").append(String.join(", ", h.lastStartupChanges)).append('\n');
+        var d = p.disruption();
+        if (d != null) for (String w : d.pendingLines()) out.append("waiting for the player: ").append(w).append('\n');
         out.append("log:\n");
         for (String l : p.journalSince(Math.max(0, p.journalSeq() - 15))) out.append("  ").append(l).append('\n');
         return out.toString();
@@ -399,8 +401,17 @@ final class Bridge {
         return String.join("\n", picked.subList(Math.max(0, picked.size() - n), picked.size()));
     }
 
+    /** An agent's restart or quit breaks into the player's game: theirs to allow (the disruption rules). */
+    private void allowed(String kind, String what, Runnable later) throws Failure {
+        var d = p.disruption();
+        if (d != null && !d.request(kind, Disruption.Source.AGENT, what, later))
+            throw new Failure("the player has not allowed it yet: " + what + ". It waits (sf status lists it) and happens if they"
+                    + " choose \"Do it now\" in the game's chat or the IDE");
+    }
+
     private String quit() throws Exception {
         long pid = livePid();
+        allowed("quit", "Save and quit the game", () -> { try { Hotswapper.loadAgent(pid, p.agentJar(), "quit"); } catch (Exception e) { p.log("quit failed: " + e); } });
         Hotswapper.loadAgent(pid, p.agentJar(), "quit");
         var game = ProcessHandle.of(pid).orElse(null);
         if (game != null) try { game.onExit().get(90, java.util.concurrent.TimeUnit.SECONDS); } catch (java.util.concurrent.TimeoutException e) { throw new Failure("the game did not quit in 90 s"); }
@@ -439,6 +450,7 @@ final class Bridge {
 
     private String restart() throws Exception {
         long before = livePid();
+        allowed("restart", "Restart the game into the same world", p::restartAsync);
         p.restartAsync();
         long end = System.currentTimeMillis() + 5 * 60_000;
         while (System.currentTimeMillis() < end) {

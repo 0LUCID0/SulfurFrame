@@ -156,11 +156,37 @@ if [ -n "${SF_SOAK:-}" ] && [ "${SF_SOAK:-0}" -gt 0 ]; then
     "metaspace +$(( (em - bm) / 1024 )) MB, heap +$(( (eh - bh) / 1024 )) MB, $failed not redefined, last probe line: $last, ${secs}s"
 fi
 mv "$probe.orig" "$probe"; sh "$sfbin" wait >/dev/null
+# the disruption rules: an agent's restart or quit is the player's to allow. answer <key> <question start> answers the
+# next matching question within a minute, as the player would (the answer file the chat click or IDE writes)
+asks="${TEMP:-/tmp}/sulfurframe"
+answer() {
+  ( for i in $(seq 1 300); do
+      for f in "$asks"/ask-*.txt; do
+        [ -f "$f" ] || continue
+        case "$(sed -n 2p "$f")" in "$2"*) sleep 1; printf '%s\n' "$1" > "$f.answer"; exit 0 ;; esac
+      done
+      sleep 0.2
+    done ) &
+}
+gamelog="$copy/run/logs/latest.log"
+answer later "Restart the game"
 out=$(sh "$sfbin" restart); rc=$?
-check "sf restart -> back in the same world, no Gradle" $([ $rc = 0 ] && echo "$out" | grep -q "world 'SFHeadless'" && grep -q "started the game without Gradle" "$log" && echo 0 || echo 1) "$out"
+st=$(sh "$sfbin" status)
+check "sf restart from an agent -> asked in the game's chat; Later: exit 1, it waits (sf status lists it)" \
+  $([ $rc = 1 ] && grep -q "asked in chat: Restart the game" "$gamelog" && echo "$st" | grep -q "waiting for the player: Restart the game" && echo 0 || echo 1) "$rc $(echo "$out" | head -1) / $(echo "$st" | grep waiting)"
+oldpid=$(echo "$st" | grep -o "pid [0-9]*" | head -1)
+answer now "Waiting: Restart the game"
+back=1; for i in $(seq 1 120); do
+  sleep 2
+  s=$(sh "$sfbin" status 2>/dev/null)
+  newpid=$(echo "$s" | grep -o "pid [0-9]*" | head -1)
+  [ -n "$newpid" ] && [ "$newpid" != "$oldpid" ] && echo "$s" | grep -q "world 'SFHeadless'" && ! echo "$s" | grep -q "waiting for the player" && grep -q "started the game without Gradle" "$log" && { back=0; break; }
+done
+check "Do it now on the waiting line -> restarted back into the same world, no Gradle" $back "$(sh "$sfbin" status 2>/dev/null | head -3)"
 sleep 5
 there=$(sh "$sfbin" cmd execute as @p at @s if block "~2" "~" "~2" showcase:sf_hot_block); trc=$?
 check "the block registered while the game ran -> still in the world after it was saved and opened again" $([ $trc = 0 ] && echo 0 || echo 1) "$trc $there"
+answer now "Save and quit the game"
 out=$(sh "$sfbin" quit); rc=$?
 gone=1; for i in $(seq 1 30); do kill -0 $host 2>/dev/null || { gone=0; break; }; sleep 1; done
 check "sf quit -> the game saves and quits, sf run ends" $([ $rc = 0 ] && [ $gone = 0 ] && echo 0 || echo 1) "$out"

@@ -45,6 +45,8 @@ public final class HeadlessHost implements GameHost {
         this.projectDir = projectDir;
         this.target = target;
         this.hotswapper = new Hotswapper(this::log, Path.of(System.getProperty("java.io.tmpdir"), "sulfurframe"));
+        this.disruption = new Disruption(this, null);   // sf run asks in the game's chat only
+        this.hotswapper.disruption = disruption;
         this.launcher = new GameLauncher(this::log);
         this.launcher.headless = true;
         this.agentJar = extractAgent();
@@ -187,7 +189,8 @@ public final class HeadlessHost implements GameHost {
             if (!code.isEmpty()) hotswapAsync();
         });
         else if (!code.isEmpty()) hotswapAsync();
-        if (!res.isEmpty()) work("sf-resources", () -> hotswapper.reloadResources(t, p, agentJar, res));
+        // no IDE: every change comes from an editor or agent of its own, so reopening the world is asked in the chat
+        if (!res.isEmpty()) work("sf-resources", () -> hotswapper.reloadResources(t, p, agentJar, res, Disruption.Source.OUTSIDE));
     }
 
     private void restartNeeded(String why) { log("restart needed: " + why + " (sf restart)"); }
@@ -239,6 +242,8 @@ public final class HeadlessHost implements GameHost {
     public long gamePid() { return pid; }
     public boolean gameAttached() { return pid > 0 && ProcessHandle.of(pid).isPresent(); }
     public Hotswapper hotswapper() { return hotswapper; }
+    private final Disruption disruption;
+    @Override public Disruption disruption() { return disruption; }
     public Path agentJar() { return agentJar; }
     public int busy() { return busy.get(); }
     public long activity() { return activity.get(); }

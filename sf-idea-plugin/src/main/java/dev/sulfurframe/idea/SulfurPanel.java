@@ -56,6 +56,8 @@ final class SulfurPanel extends JPanel implements GameHost {
         launcher = new GameLauncher(this::log);
         hotswapper = new Hotswapper(this::log, Path.of(System.getProperty("java.io.tmpdir"), "sulfurframe"));
         hotswapper.beforeInitRerun = () -> snapshot(INIT_SNAPSHOT);
+        disruption = new Disruption(this, this::askInIde);
+        hotswapper.disruption = disruption;
         agentJar = extractAgent();
         embedder.setAgentJar(agentJar);
         launcher.setAgentJar(agentJar);
@@ -83,6 +85,12 @@ final class SulfurPanel extends JPanel implements GameHost {
         debug.addActionListener(e -> Settings.set(Settings.DEBUG, debug.isSelected(), false));
         var north = new JPanel(new BorderLayout());
         north.add(buttons, BorderLayout.CENTER);
+        // steps the player put off (the disruption rules): one row each, under the buttons, only while there are any
+        waitingBar.setLayout(new BoxLayout(waitingBar, BoxLayout.Y_AXIS));
+        waitingBar.setVisible(false);
+        north.add(waitingBar, BorderLayout.SOUTH);
+        disruption.onChange = () -> SwingUtilities.invokeLater(this::refreshWaiting);
+        new javax.swing.Timer(2000, e -> { if (waitingBar.isVisible()) refreshWaiting(); }).start();   // the game ended: rows go
         add(north, BorderLayout.NORTH);
         add(embedder.component(), BorderLayout.CENTER);
         // same layout as the Game log and Problems tabs: a button row on top, the text below
@@ -326,6 +334,65 @@ final class SulfurPanel extends JPanel implements GameHost {
     private volatile long lastOffer;
 
     public void restartAsync() { work("sf-restart", this::restart); }
+
+    // ------------------------------------------------------------------ the disruption rules: ask first
+
+    private final Disruption disruption;
+    @Override public Disruption disruption() { return disruption; }
+
+    /** The IDE's half of a question (the game's chat has the other): a notification with the same answers. */
+    private void askInIde(String id, String question, java.util.List<Disruption.Choice> choices, Consumer<String> answer) {
+        SwingUtilities.invokeLater(() -> {
+            try {
+                var n = com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("SulfurFrame")
+                        .createNotification("SulfurFrame asks", question, com.intellij.notification.NotificationType.INFORMATION);
+                for (var c : choices) n.addAction(com.intellij.notification.NotificationAction.createSimpleExpiring(c.label(), () -> answer.accept(c.key())));
+                n.notify(project);
+            } catch (Throwable ignored) { }
+        });
+    }
+
+    private final JPanel waitingBar = new JPanel();
+
+    /** The waiting rows: what, with [Do it now] [Drop it]. On the EDT. */
+    private void refreshWaiting() {
+        var list = disruption.waiting();
+        waitingBar.removeAll();
+        for (var p : list) {
+            var row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1));
+            var label = new JLabel("Waiting for the player: " + p.what());
+            label.setToolTipText("Put off in the game's chat, or not answered. It also waits there, as a chat line with the same answers.");
+            var now = new JButton("Do it now");
+            now.addActionListener(e -> disruption.doNow(p.kind()));
+            var drop = new JButton("Drop it");
+            drop.addActionListener(e -> disruption.drop(p.kind()));
+            row.add(label); row.add(now); row.add(drop);
+            row.setAlignmentX(0);
+            waitingBar.add(row);
+        }
+        waitingBar.setVisible(!list.isEmpty());
+        waitingBar.revalidate();
+        waitingBar.repaint();
+    }
+
+    /** Waiting rows shown in the tool window (self-test). */
+    int waitingRows() { return waitingBar.isVisible() ? waitingBar.getComponentCount() : 0; }
+
+    /** Files the person saved in the IDE in the last few seconds: their own change (no need to ask them). */
+    private final java.util.Map<Path, Long> ideSaves = new java.util.concurrent.ConcurrentHashMap<>();
+
+    void savedInIde(Path f) { ideSaves.put(f.toAbsolutePath().normalize(), System.currentTimeMillis()); }
+
+    /** The person's own save in the IDE, or a change from outside it (an agent, another editor, git). */
+    Disruption.Source sourceOf(java.util.List<Path> files) {
+        long now = System.currentTimeMillis();
+        ideSaves.values().removeIf(t -> now - t > 30_000);
+        for (Path f : files) {
+            Long t = ideSaves.get(f.toAbsolutePath().normalize());
+            if (t == null || now - t > 10_000) return Disruption.Source.OUTSIDE;
+        }
+        return Disruption.Source.IDE;
+    }
 
     /** sf runclient: Run client from a command (after sf quit, when the build must change before the next start). */
     @Override public void startClient(String world) throws Exception {
@@ -869,7 +936,8 @@ final class SulfurPanel extends JPanel implements GameHost {
         } else if (!code.isEmpty()) hotswapAsync();
         if (!res.isEmpty()) {
             long pid = embedder.gamePid();
-            work("sf-resources", () -> hotswapper.reloadResources(t, pid, agentJar, res));
+            var source = sourceOf(res);
+            work("sf-resources", () -> hotswapper.reloadResources(t, pid, agentJar, res, source));
         }
     }
 

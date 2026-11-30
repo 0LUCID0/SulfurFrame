@@ -297,6 +297,7 @@ final class AutoTest {
         worldDataFlow(p, t.dir().resolve("run/logs/latest.log"));
         if (main != null) registriesFlow(p, main, t.dir().resolve("run/logs/latest.log"));
         worldDataFlow(p, t.dir().resolve("run/logs/latest.log"));   // again after the registries: reopening must still work
+        try { consentFlow(p, t.dir().resolve("run/logs/latest.log")); } catch (Exception ex) { check("disruption rules flow", false, ex.toString()); }
         // mod metadata: read only at launch
         Path meta = t.dir().resolve("src/main/resources/fabric.mod.json");
         if (Files.exists(meta)) {
@@ -353,8 +354,10 @@ final class AutoTest {
         var busy = sf(dir, "runclient");
         check("sf runclient while the game runs -> exit 1, points to sf restart", busy.code == 1 && busy.out.contains("sf restart"), busy.code + " " + busy.out);
         String open = p.openWorld();
+        var allow = answerNext(p, "now", "Save and quit the game");   // an agent's quit is the player's to allow
         var q = sf(dir, "quit");
-        check("sf quit -> the game saved and quit", q.code == 0 && q.out.contains("quit"), q.code + " " + q.out);
+        String asked = allow.getNow(null);
+        check("sf quit -> asked in the game's chat, allowed, the game saved and quit", q.code == 0 && q.out.contains("quit") && asked != null, q.code + " " + q.out + " / question " + asked);
         Path props = t.dir().resolve("gradle.properties");
         if (Files.exists(props)) Files.setLastModifiedTime(props, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
         int mark = p.logText().length();
@@ -580,6 +583,86 @@ final class AutoTest {
         } finally {
             Files.deleteIfExists(json);
         }
+    }
+
+    /**
+     * The disruption rules: world data changed outside the IDE (an agent) would close what the player has open, so the
+     * game asks in its chat first. "Later" keeps it waiting (sf status lists it); the chat line it leaves can still say
+     * "Do it now", and then the world is reopened. The answers go through the real chat path: the client command a
+     * click on an answer runs.
+     */
+    private static void consentFlow(SulfurPanel p, Path gameLog) throws Exception {
+        var t = p.selectedTarget();
+        if (!Files.isDirectory(t.dir().resolve("src/main/resources/data"))) return;
+        Path json = t.dir().resolve("src/main/resources/data/showcase/damage_type/sf_damage_consent.json");
+        long pid = p.embedder.gamePid();
+        try {
+            Files.createDirectories(json.getParent());
+            Files.writeString(json, "{\"message_id\": \"generic\", \"scaling\": \"never\", \"exhaustion\": 0.0}\n");
+            int from = Files.exists(gameLog) ? Files.readString(gameLog).length() : 0;
+            var later = answerNext(p, "later", "Reopen the world");
+            boolean ok = p.hotswapper.reloadResources(t, pid, agentJarOf(p), java.util.List.of(json), Disruption.Source.OUTSIDE);
+            String id = later.get(70, java.util.concurrent.TimeUnit.SECONDS);
+            String logTail = Files.readString(gameLog);
+            logTail = logTail.substring(Math.min(from, logTail.length()));
+            var st = sf(t.dir(), "status");
+            sleep(500);
+            int rows = onEdtGet(p::waitingRows);
+            check("outside change that reopens the world -> asked in the game's chat; Later keeps it waiting (sf status lists it)",
+                    ok && id != null && logTail.contains("asked in chat") && logTail.contains("chat answer: later") && "put off".equals(p.hotswapper.lastRejoin)
+                            && st.out.contains("waiting for the player: Reopen the world") && rows == 1 && p.embedder.gamePid() == pid,
+                    "answered " + id + ", rejoin " + p.hotswapper.lastRejoin + ", tool window rows " + rows + ", status: " + st.out.lines().filter(l -> l.startsWith("waiting")).toList());
+            from = Files.readString(gameLog).length();
+            var now = answerNext(p, "now", "Waiting: Reopen the world");
+            String id2 = now.get(70, java.util.concurrent.TimeUnit.SECONDS);
+            boolean back = false;
+            for (int i = 0; i < 120 && !back; i++) {
+                sleep(500);
+                String g = Files.readString(gameLog);
+                back = "done".equals(p.hotswapper.lastRejoin) && g.substring(Math.min(from, g.length())).contains("logged in with entity id");
+            }
+            var st2 = sf(t.dir(), "status");
+            check("Do it now on the waiting chat line -> the world reopened, nothing waits any more",
+                    id2 != null && back && !st2.out.contains("waiting for the player") && onEdtGet(p::waitingRows) == 0 && p.embedder.gamePid() == pid,
+                    "answered " + id2 + ", rejoin " + p.hotswapper.lastRejoin + ", back " + back);
+            sleep(2000);
+        } finally {
+            Files.deleteIfExists(json);
+        }
+    }
+
+    /**
+     * Answer the next question SulfurFrame asks (one asked after this call), as a click on that chat answer does: the
+     * client command "/sfanswer &lt;id&gt; &lt;key&gt;". The question is the first one whose text starts with
+     * {@code questionStart} and is not answered yet. Completes with its id, or null if none came in a minute.
+     */
+    private static final java.util.Set<String> ANSWERED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    static java.util.concurrent.CompletableFuture<String> answerNext(SulfurPanel p, String key, String questionStart) {
+        Path dir = Path.of(System.getProperty("java.io.tmpdir"), "sulfurframe");
+        var out = new java.util.concurrent.CompletableFuture<String>();
+        Thread.ofPlatform().daemon().name("sf-test-answer").start(() -> {
+            long end = System.currentTimeMillis() + 60_000;
+            while (System.currentTimeMillis() < end) {
+                try (var s = Files.list(dir)) {
+                    var q = s.filter(f -> { String n = f.getFileName().toString(); return n.startsWith("ask-") && n.endsWith(".txt"); })
+                            .filter(f -> { try { var l = Files.readAllLines(f); return l.size() > 1 && l.get(1).startsWith(questionStart) && !ANSWERED.contains(l.get(0).strip()); } catch (Exception e) { return false; } })
+                            .findFirst().orElse(null);
+                    if (q != null) {
+                        sleep(1500);   // the question is on screen (the agent was asked first)
+                        String id = Files.readAllLines(q).get(0).strip();
+                        ANSWERED.add(id);
+                        String cmd = java.util.Base64.getEncoder().encodeToString(("sfanswer " + id + " " + key).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        Hotswapper.loadAgent(p.embedder.gamePid(), agentJarOf(p), "clientcmd=" + cmd);
+                        out.complete(id);
+                        return;
+                    }
+                } catch (Exception ignored) { }
+                sleep(200);
+            }
+            out.complete(null);
+        });
+        return out;
     }
 
     /** Save-path hotswap (as when the editor saves); the registration answer, or why there is none. */
@@ -1805,6 +1888,12 @@ final class AutoTest {
 
     private static void onEdt(Runnable r) {
         try { SwingUtilities.invokeAndWait(r); } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    private static <T> T onEdtGet(java.util.function.Supplier<T> s) {
+        var out = new java.util.concurrent.atomic.AtomicReference<T>();
+        onEdt(() -> out.set(s.get()));
+        return out.get();
     }
 
     private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) { } }
