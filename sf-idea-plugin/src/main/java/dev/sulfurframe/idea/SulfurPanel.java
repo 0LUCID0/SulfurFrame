@@ -327,6 +327,28 @@ final class SulfurPanel extends JPanel implements GameHost {
 
     public void restartAsync() { work("sf-restart", this::restart); }
 
+    /** sf runclient: Run client from a command (after sf quit, when the build must change before the next start). */
+    @Override public void startClient(String world) throws Exception {
+        var t = selectedTarget();
+        if (t == null || !t.profile().isComplete()) throw new Bridge.Failure("no client to run (none detected)");
+        long pid = embedder.gamePid();
+        boolean alive = pid > 0 && ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
+        // right after sf quit the old run (Gradle, its Run tab) takes a moment to end
+        for (int i = 0; i < 300 && !alive && launcher.running() && !launching.get(); i++) Thread.sleep(100);
+        if (alive || launcher.running() || launching.get())
+            throw new Bridge.Failure("the game is already running (or still starting): sf restart starts it again");
+        var args = List.<String>of();
+        if (!world.isEmpty()) {
+            if (!quickPlay(t.profile().minecraftVersion())) throw new Bridge.Failure("going straight into a world needs Minecraft 1.20 or newer");
+            if (!Files.isDirectory(SharedInstance.runDir(t).resolve("saves").resolve(world))) throw new Bridge.Failure("no world '" + world + "' in this project's saves");
+            TempWorlds.pin(world);
+            args = List.of("--quickPlaySingleplayer", world);
+        }
+        log("sf runclient" + (world.isEmpty() ? "" : " (world '" + world + "')"));
+        final var a = args;
+        SwingUtilities.invokeLater(() -> startRun(t, a, debug.isSelected()));
+    }
+
     /**
      * Quick restart for what hotswap cannot do (new registrations, mod metadata, access wideners, build changes):
      * ask the game which world is open and to quit (it saves), wait for it to exit, then Run client again with

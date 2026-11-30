@@ -6,7 +6,7 @@
 #     --download   also the real JetBrains Runtime download into a temporary folder (about 280 MB)
 #     --no-linux   skip the WSL Xvfb run
 # Runs, one after another (each sandbox run takes 5-10 minutes; the game is muted):
-#   gradle   buildPlugin, check (fixture self-tests), verifyPlugin
+#   gradle   buildPlugin, check (fixture self-tests), verifyPlugin (platformVersion and the sinceBuild floor IDE)
 #   A        new user: fresh copy of demo/showcase-mod, no run/options.txt, no JetBrains Runtime (-Dsulfurframe.noJbr)
 #   B        regular: fresh copy, JetBrains Runtime used (structural hotswap, restarts with and without Gradle)
 #   D        without IntelliJ: headless-test.sh (sf run, the sf commands, sf relay with a stand-in agent)
@@ -37,8 +37,12 @@ say "== release check $(date '+%Y-%m-%d %H:%M'), $(git rev-parse --short HEAD)$(
 tasks="buildPlugin check"; [ $QUICK = 0 ] && tasks="$tasks verifyPlugin"
 rm -rf poc/agent/build sf-idea-plugin/build/classes sf-idea-plugin/build/resources sf-idea-plugin/build/tmp sf-idea-plugin/build/reports/pluginVerifier 2>/dev/null   # stale locks
 if ./gradlew $tasks --no-build-cache --console=plain -q > "$OUT/gradle.log" 2>&1; then
-  say "gradle: ok ($(grep -c '^PASS' "$OUT/gradle.log") fixture checks$( [ $QUICK = 0 ] && grep -q 'Compatible' "$OUT/gradle.log" && echo ', verifier: '"$(grep -m1 -o 'Compatible[^\r]*' "$OUT/gradle.log")"))"
-  [ $QUICK = 0 ] && ! grep -q ": Compatible$" "$OUT/gradle.log" && grep -q "Compatible\." "$OUT/gradle.log" && { say "  verifier reports API problems (see $OUT/gradle.log)"; FAILED=1; }
+  # one verdict per IDE (platformVersion and the sinceBuild floor): "Plugin dev.sulfurframe:X against IU-261.x: Compatible"
+  VERDICTS="$(grep -E '^Plugin .* against [^:]+: ' "$OUT/gradle.log" | tr -d '\r' | sed -E 's/^Plugin .* against ([^:]+): (.*)$/\1 \2/')"
+  say "gradle: ok ($(grep -c '^PASS' "$OUT/gradle.log") fixture checks$( [ $QUICK = 0 ] && echo ", verifier: $(echo "$VERDICTS" | paste -sd ';' | sed 's/;/; /g')"))"
+  if [ $QUICK = 0 ] && { [ -z "$VERDICTS" ] || echo "$VERDICTS" | grep -qv ' Compatible$'; }; then
+    say "  verifier did not pass on every IDE (see $OUT/gradle.log)"; FAILED=1
+  fi
 else
   say "gradle: FAILED (see $OUT/gradle.log)"; grep -A3 "What went wrong" "$OUT/gradle.log" | head -8 | tee -a "$SUM"; FAILED=1
 fi

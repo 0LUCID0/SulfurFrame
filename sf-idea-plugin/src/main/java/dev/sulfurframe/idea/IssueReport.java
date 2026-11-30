@@ -94,6 +94,9 @@ final class IssueReport {
         String reported = section(clean, "What the agent reported");
         String state = section(clean, "State");
         String log = section(clean, "Game log (last 60 lines)");
+        // the versions line ("plugin 0.3.3, IDE ..., runtime ..., Windows 11") always stays; only the status under it is cut
+        String versions = state.lines().findFirst().orElse("").startsWith("plugin ") ? state.lines().findFirst().get() : "";
+        if (!versions.isEmpty()) state = state.substring(versions.length()).strip();
         String first = reported.strip().lines().findFirst().orElse("feedback").strip();
         String title = "sf feedback: " + (first.length() > 80 ? first.substring(0, 77) + "..." : first);
         String foot = "\n\n---\nSent with `sf feedback send` (home folder, user, project and world names replaced). The full report stays in "
@@ -104,20 +107,23 @@ final class IssueReport {
         for (int s = 48; s >= 8; s -= 8) tries.add(new int[]{0, s});
         for (int[] t : tries) {
             var body = new StringBuilder("## What the agent reported\n\n").append(reported.strip()).append("\n\n");
-            if (!state.isBlank()) body.append("## State\n\n").append(fence(tail(state, t[1]))).append("\n");
+            if (!versions.isEmpty() || !state.isBlank()) body.append("## State\n\n");
+            if (!versions.isEmpty()) body.append(versions).append("\n\n");
+            if (!state.isBlank()) body.append(fence(tail(state, t[1]))).append("\n");
             if (t[0] > 0 && !log.isBlank()) body.append("## Game log (last ").append(t[0]).append(" lines)\n\n").append(fence(tail(log, t[0]))).append("\n");
             body.append(foot);
             var i = new Issue(title, body.toString(), report);
             if (i.url().length() <= MAX_URL) return i;
         }
-        // still too long: only the report, cut
+        // still too long: only the report, cut (and the versions)
+        String verLine = versions.isEmpty() ? "" : "\n" + versions;
         String r = reported.strip();
         while (r.length() > 200) {
             r = r.substring(0, r.length() * 3 / 4);
-            var i = new Issue(title, "## What the agent reported\n\n" + r + " [cut]\n" + foot, report);
+            var i = new Issue(title, "## What the agent reported\n\n" + r + " [cut]\n" + verLine + foot, report);
             if (i.url().length() <= MAX_URL) return i;
         }
-        return new Issue(title, "## What the agent reported\n\n" + r + foot, report);
+        return new Issue(title, "## What the agent reported\n\n" + r + verLine + foot, report);
     }
 
     /** A "## name" section of the report, without its heading or code fences. */

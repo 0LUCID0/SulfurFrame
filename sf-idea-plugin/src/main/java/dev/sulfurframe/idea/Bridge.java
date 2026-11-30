@@ -196,6 +196,8 @@ final class Bridge {
     static final String HELP = """
             sf: the Minecraft game SulfurFrame runs for this project (IntelliJ with SulfurFrame, or sf run)
               sf run [--world W]     start the game without IntelliJ, in this terminal (see sf run --help)
+              sf jbr [version]       for the user: download the JetBrains Runtime the game needs into ~/.jdks (from
+                                     JetBrains; with it hotswap can add fields and methods)
               sf status              game, world, what the last swap / reload / run did, the panel log's last lines
               sf wait [seconds]      wait for the swap your last edit starts (or the one running) to finish; its log
               sf swap                compile and swap now (what a save does), then like wait
@@ -206,6 +208,9 @@ final class Bridge {
               sf log [n] [text]      last n lines of the game log (default 40), only lines containing text if given
               sf restart             save, quit and start again into the same world (for what a swap cannot apply)
               sf quit                save and quit the game (sf run ends with it)
+              sf runclient [--last-world | --world W]  start the game when none runs, as Run client does (Gradle builds
+                                     first), into the world played last or into W; waits until it is up. For a change
+                                     that needs the game stopped first: sf quit, change, sf runclient --last-world
               sf test [names|all]    SulfurFrame's own runtime tests on this game (its demo mod only); sf test list
               sf feedback <text>     SulfurFrame did something wrong or confusing: saved with the current state for its
                                      developers (~/.sulfurframe/feedback/inbox; sf relay hands it on)
@@ -229,6 +234,7 @@ final class Bridge {
             case "log" -> gameLog(arg);
             case "restart" -> restart();
             case "quit" -> quit();
+            case "runclient" -> runClient(arg);
             case "feedback" -> feedback(arg);
             case "test" -> test(arg);
             default -> throw new Failure("unknown command '" + cmd + "'\n" + HELP);
@@ -401,6 +407,36 @@ final class Bridge {
         return "the game saved and quit";
     }
 
+    private String runClient(String arg) throws Exception {
+        var t = p.selectedTarget();
+        if (t == null) throw new Failure("no client to run (none detected)");
+        String world = "";
+        if (arg.equals("--last-world")) {
+            world = TempWorlds.lastPlayed(SharedInstance.runDir(t).resolve("saves"));
+            if (world.isEmpty()) throw new Failure("no world played yet in this project (sf runclient without --last-world starts at the title screen)");
+        } else if (arg.startsWith("--world")) {
+            world = arg.substring("--world".length()).strip();
+            if (world.isEmpty()) throw new Failure("usage: sf runclient [--last-world | --world W]");
+        } else if (!arg.isEmpty()) throw new Failure("usage: sf runclient [--last-world | --world W]");
+        long before = p.gamePid();
+        p.startClient(world);
+        // Gradle may build first: as long as a first start takes, then the window is embedded and (with a world) it is in.
+        // 11 minutes in all, inside the sf script's 12.
+        long end = System.currentTimeMillis() + 11 * 60_000;
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(500);
+            long now = p.gamePid();
+            if (now > 0 && now != before && ProcessHandle.of(now).isPresent() && p.gameAttached()) {
+                if (world.isEmpty()) return "started: game pid " + now + ", title screen";
+                while (System.currentTimeMillis() < end && p.openWorld().isEmpty()) Thread.sleep(500);
+                String open = p.openWorld();
+                if (open.isEmpty()) throw new Failure("the game started (pid " + now + ") but did not open world '" + world + "'\n" + status());
+                return "started: game pid " + now + ", world '" + open + "'";
+            }
+        }
+        throw new Failure("the game did not start in 11 minutes (Gradle may have failed: see the Run window)\n" + status());
+    }
+
     private String restart() throws Exception {
         long before = livePid();
         p.restartAsync();
@@ -450,7 +486,8 @@ final class Bridge {
                 if (m.find()) version = m.group(1).strip();
             }
         } catch (Throwable ignored) { }
-        out.append("## State\n\nplugin ").append(version).append(", IDE ").append(System.getProperty("idea.version", "?")).append(", ")
+        out.append("## State\n\nplugin ").append(version).append(", IDE ").append(ideVersion()).append(", runtime ")
+                .append(System.getProperty("java.vendor", "?")).append(' ').append(System.getProperty("java.runtime.version", "?")).append(", ")
                 .append(System.getProperty("os.name")).append("\n\n```\n").append(status()).append("```\n\n");
         try { out.append("## Game log (last 60 lines)\n\n```\n").append(gameLog("60")).append("\n```\n"); } catch (Exception ignored) { }
         Files.writeString(f, out.toString(), StandardCharsets.UTF_8);
@@ -458,6 +495,23 @@ final class Bridge {
         p.offerIssue(f);
         return "saved: " + f + "\nIt stays on this computer. To send it to SulfurFrame's developers as a GitHub issue, the user runs (in their own terminal): "
                 + "sf feedback send" + (p instanceof SulfurPanel ? ", or uses the notification in IntelliJ" : "");
+    }
+
+    /**
+     * "IntelliJ IDEA 2026.1.2 (IU-261.22158.277)", or "none (sf run)" outside the IDE. Read by reflection: this class
+     * also runs in the terminal host, without IntelliJ classes. (There is no "idea.version" property: reports said "?".)
+     */
+    static String ideVersion() {
+        try {
+            Class<?> c = Class.forName("com.intellij.openapi.application.ApplicationInfo");
+            Object info = c.getMethod("getInstance").invoke(null);
+            String name = (String) c.getMethod("getVersionName").invoke(info);
+            String full = (String) c.getMethod("getFullVersion").invoke(info);
+            Object build = c.getMethod("getBuild").invoke(info);
+            return name + " " + full + " (" + build.getClass().getMethod("asString").invoke(build) + ")";
+        } catch (Throwable notInIde) {
+            return "none (sf run)";
+        }
     }
 
     private static Path tmp(String name) throws IOException {

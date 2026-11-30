@@ -56,6 +56,20 @@ intellijPlatform {
             untilBuild = provider { null }
         }
         changeNotes = """
+            <p><b>0.3.3</b></p>
+            <ul>
+              <li>Runs on IntelliJ IDEA 2026.1 and 2026.2 too (2026.1 or newer).</li>
+              <li>On 2026.1, files changed outside the IDE (another editor, a coding agent, git) are hotswapped: the file
+                  watcher dropped every change there.</li>
+              <li><code>sf runclient [--last-world | --world W]</code> starts the game when none runs, as Run client does,
+                  for a change that needs the game stopped first: <code>sf quit</code>, change, <code>sf runclient
+                  --last-world</code> (<code>sf restart</code> needs a running game). <code>sf run --last-world</code>
+                  too.</li>
+              <li><code>sf jbr</code> downloads the JetBrains Runtime the game needs without the IDE (from JetBrains'
+                  feed, checksum checked, asked first); <code>sf run</code> points to it when it is missing.</li>
+              <li>A feedback report names the IDE's version and build and the runtime (it said "IDE ?"), and keeps that
+                  line when a long report is cut to fit the issue page.</li>
+            </ul>
             <p><b>0.3.2</b></p>
             <ul>
               <li>The IDE no longer freezes when the game window appears: the class files of the build are read in the
@@ -169,11 +183,17 @@ intellijPlatform {
     }
     pluginVerification {
         ides {
-            // older IDEs too: -PverifyVersions=2025.3,2026.1 (with -PsinceBuild low enough to cover them)
+            // other IDEs instead: -PverifyVersions=2025.3,2026.1 (with -PsinceBuild low enough to cover them)
             val extra = providers.gradleProperty("verifyVersions").orNull?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
             if (extra != null) extra.forEach { create(IntelliJPlatformType.IntellijIdea, it) }
-            else if (ideaHome != null) local(file(ideaHome))
-            else create(IntelliJPlatformType.IntellijIdea, providers.gradleProperty("platformVersion"))
+            else {
+                if (ideaHome != null) local(file(ideaHome))
+                else create(IntelliJPlatformType.IntellijIdea, providers.gradleProperty("platformVersion"))
+                // and the oldest IDE the plugin installs on (sinceBuild 261 = 2026.1): we compile against a newer one,
+                // so an API added since then would only show up here
+                val floor = providers.gradleProperty("sinceBuild").get().let { "20${it.take(2)}.${it.drop(2)}" }
+                if (floor != providers.gradleProperty("platformVersion").get()) create(IntelliJPlatformType.IntellijIdea, floor)
+            }
         }
     }
 }
@@ -187,6 +207,7 @@ val selfTests = listOf(
     "MetadataTemplateSelfTest" to null,
     "StartupCodeSelfTest" to null,
     "IssueReportSelfTest" to null,
+    "JbrFetchSelfTest" to null,
 ).map { (name, fixtures) ->
     tasks.register<JavaExec>("run${name.substringAfterLast('.')}") {
         group = "verification"

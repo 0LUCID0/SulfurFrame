@@ -29,7 +29,11 @@ Exit code 3 means nobody answered, and the message says why: there is no session
   - When the project has several clients, `sf run` lists them; pick one with `--target <where>`, e.g. `sf run --target :mymod --world SFAgent`.
   - A missing world is created as a flat test world.
   - The first start goes through Gradle (1-3 minutes). `sf status` shows "world 'SFAgent'" once the game is in.
-  - `sf run` needs Java 25 and an IntelliJ installation; the IDE does not have to be open.
+  - `sf run` needs an IntelliJ installation where SulfurFrame has started once; the IDE does not have to be open.
+    It runs on that IDE's Java 25; the game runs on the Java its Minecraft version needs.
+  - If it says no JetBrains Runtime was found, hotswap is limited to method bodies. Ask the user to run `sf jbr` in
+    their own terminal (a download of about 230 MB; it does nothing when an agent runs it).
+- With IntelliJ open and the game stopped (after `sf quit`): `sf runclient --last-world`.
 
 ## The loop
 
@@ -82,6 +86,11 @@ A restart takes about 20-40 s, into the same world, and skips Gradle when the bu
 - adding a JDK or Minecraft type to a class's hierarchy, or removing one
 - `fabric.mod.json`
 - build files
+
+When the game has to be stopped before the change (a Gradle build of the mod, a dependency, files the game locks):
+`sf quit`, make the change, then `sf runclient --last-world`. It starts the game as Run client does, through Gradle
+when the build changed, back into the world played last, and waits until the game is up. `sf restart` needs a running
+game; `sf runclient` needs one that is not running.
 
 Everything else applies live: method bodies, new fields and methods, new classes, new blocks, items and entities, a
 changed `onInitialize`, new enum constants, new and removed mixins, added access widener entries, assets, data and translations.

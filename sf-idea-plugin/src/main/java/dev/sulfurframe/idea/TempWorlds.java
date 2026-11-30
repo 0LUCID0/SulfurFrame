@@ -64,6 +64,24 @@ final class TempWorlds {
         }
     }
 
+    /**
+     * The save folder played last (its level.dat is written when the game saves, also on quit), "" if none. Temporary
+     * worlds that are still there are skipped: they go away with the game that played them.
+     */
+    static String lastPlayed(Path saves) {
+        String best = "";
+        long bestTime = Long.MIN_VALUE;
+        try (var s = Files.list(saves)) {
+            for (Path d : s.toList()) {
+                Path level = d.resolve("level.dat");
+                if (!Files.isRegularFile(level) || d.getFileName().toString().startsWith(PREFIX)) continue;
+                long t = Files.getLastModifiedTime(level).toMillis();
+                if (t > bestTime) { bestTime = t; best = d.getFileName().toString(); }
+            }
+        } catch (IOException ignored) { }
+        return best;
+    }
+
     private static List<String> read() {
         try { return Files.exists(listFile()) ? Files.readAllLines(listFile(), StandardCharsets.UTF_8) : List.of(); }
         catch (IOException e) { return List.of(); }

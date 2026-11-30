@@ -3,7 +3,7 @@
     <name>SulfurFrame</name>
     <vendor url="https://github.com/0LUCID0/SulfurFrame">0LUCID0</vendor>
     <!-- version and idea-version are overwritten by the Gradle build (gradle.properties); kept here for build.sh -->
-    <version>0.3.2</version>
+    <version>0.3.3</version>
     <description><![CDATA[
       <p>Your mod's Minecraft client, in the IDE. Run the dev client inside IntelliJ IDEA and see your changes in the
          running game as soon as you save.</p>

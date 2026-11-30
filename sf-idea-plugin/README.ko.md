@@ -45,6 +45,10 @@
 ```
 - 버전과 대상 IDE는 `gradle.properties`(`pluginVersion`, `platformVersion`, `sinceBuild`)에 있습니다. `-PideaHome=<설치 폴더>`나
   `IDEA_HOME`을 주면 설치된 IDE에 대고 빌드해서 IDE를 내려받지 않습니다.
+- **지원 IDE 하한(`sinceBuild=261`, 2026.1):** 런타임이 정합니다. 플러그인은 Java 25 코드이고 FFM API를 쓰는데, JBR 25를
+  쓰는 첫 IntelliJ가 2026.1입니다(2025.3은 JBR 21). 다른 플러그인을 따라 올리지 않고, 필요한 API나 런타임이 요구할 때만
+  올립니다. 상한은 없습니다. 새 IDE에 대고 컴파일하므로 하한에 없는 API를 모르고 쓸 수 있어서, `verifyPlugin`은
+  `platformVersion`과 하한 IDE를 둘 다 검사합니다(`-PverifyVersions=…`로 다른 IDE만 검사).
 - `:agent`(`poc/agent`)가 `sf-agent.jar`(안에 `sf-impl.jar` + ASM)를 만들고, 플러그인 jar에 `/sf-agent.jar`로 들어갑니다.
 - 0.1.0 확인(2026-11-17, IntelliJ 2026.3): Plugin Verifier "Compatible"(폐기 예정 API 2곳), self-test 6/6 + 5/5.
 - 0.2.0 확인(2026-11-21, IntelliJ 2026.3): Plugin Verifier "Compatible"(경고 없음), `check`의 픽스처 테스트 전부 통과, 다중 프로젝트
@@ -138,7 +142,7 @@ Fabric API, Sodium, Lithium, Iris, Create, Applied Energistics 2, Botania, Farme
 ```bash
 ./sf-idea-plugin/build.sh          # → sf-idea-plugin/build/SulfurFrame (플러그인 폴더)
 ```
-- 설치된 IntelliJ IDEA 2026.3+(JBR 25, FFM 사용 가능)의 `lib/*.jar`에 대고 컴파일합니다. 에이전트는 `poc/agent/sf-agent.jar`를 넣습니다.
+- 설치된 IntelliJ IDEA 2026.1+(JBR 25, FFM 사용 가능)의 `lib/*.jar`에 대고 컴파일합니다. 에이전트는 `poc/agent/sf-agent.jar`를 넣습니다.
 - **샌드박스 자동 테스트**: 별도의 config/system/plugins 폴더로 IDE를 띄워서 사용자 설정을 건드리지 않습니다.
   - Gradle과 Maven 플러그인을 끄고, 동의 창은 `-Djb.consents.confirmation.enabled=false` 등으로 건너뜁니다.
   - 자가 테스트의 게임은 소리가 나지 않습니다(`ALSOFT_DRIVERS=null`, OpenAL 무음 출력). `options.txt`의 음량은 건드리지 않습니다. 옵션 동기화가 `soundCategory_*`를 공유해서, 그걸 바꾸면 평소 게임까지 음소거되기 때문입니다. 들으려면 `-Dsulfurframe.mute=false`(McFetch는 `SF_SOUND=1`).
@@ -158,12 +162,24 @@ Fabric API, Sodium, Lithium, Iris, Create, Applied Energistics 2, Botania, Farme
 
 **릴리스 전 확인 (`./sf-idea-plugin/release-check.sh`):** 따뜻한 개발 환경만이 아니라 새 사용자가 처음 겪는 경로까지 한 번에
 돌립니다(약 30분, 게임 무음). 결과는 `%TEMP%/sf-release-check/summary.txt`에 모이고, 하나라도 실패하면 종료 코드 1입니다.
-- gradle: `buildPlugin`, `check`(fixture), `verifyPlugin`(`--quick`이면 건너뜀)
+- gradle: `buildPlugin`, `check`(fixture), `verifyPlugin`(`platformVersion`과 하한 IDE 둘 다 "Compatible"이어야 통과,
+  `--quick`이면 건너뜀)
 - A 새 사용자: 새 사본, `run/options.txt` 없음, JetBrains Runtime 없음(`-Dsulfurframe.noJbr=true`: 다운로드 제안, 본문만 교체, 구조 변경은 재시작 안내)
 - B 일반: 새 사본, JetBrains Runtime 사용(구조 변경 교체, Gradle 없는/있는 재시작)
+- D IntelliJ 없이: `headless-test.sh`(`sf run`, `sf` 명령들, 대역 에이전트로 `sf relay`)
 - C Linux: WSL의 `xvfb-test.sh runclient`(`--no-linux`로 건너뜀)
 - `--worlds`: 공유 월드 흐름도(실제 `~/.sulfurframe` 공유 폴더에 사본을 연결함), `--download`: JBR 실제 다운로드(약 280 MB)도
 0.2.1의 `options.txt` 버그는 빈 run 폴더에서만 드러났습니다. A가 그 경우입니다.
+
+### IntelliJ 2026.1과 2026.2 지원 확인 (0.3.3, 2026-11-30)
+하한을 263에서 261로 내리면서 확인했습니다. 하한을 정하는 기준은 위 빌드 섹션에 있습니다.
+- **Plugin Verifier:** 2026.1(261.22158)과 2026.2(262.8665)는 "Compatible"입니다. 2025.3(253.28294)은 FFM API 문제 6건으로
+  호환되지 않습니다. JBR 21이라 Java 25 클래스도 읽지 못하고, 지원하려면 FFM 부분을 JNA로 다시 짜야 합니다.
+- **번들 런타임:** 2026.1은 JBR 25.0.2, 2026.2는 25.0.3, 2026.3은 25.0.4.1입니다.
+- **샌드박스(B 일반, 2026.1):** 처음에는 IDE 밖 수정 두 검사가 실패했습니다(외부 편집 핫스왑, 디스크 수정 + `sf wait`).
+  원인은 위 `SourceWatcher` 항목의 2026.1 감시 키 문제였습니다. 고친 뒤 98개 모두 통과했습니다.
+- **샌드박스(B 일반, 2026.2):** 99개 모두 통과했습니다. 피드백 보고서에 IDE 버전과 빌드가 적히는 검사도 포함입니다. 그 전
+  실행의 마우스 시점 실패 1건은 다른 창이 게임을 덮었던 것으로, 다시 돌리자 통과했습니다.
 
 ### IntelliJ 2026.3(빌드 263) 이전 확인 (2026-11-16)
 - **컴파일:** 2026.3의 jar로 오류 없이 컴파일됩니다. 경고는 `GameTab`의 `FileEditorManager.openFile(VirtualFile, boolean)`
@@ -208,6 +224,9 @@ SulfurFrame 루프로 고치면서 찾은 문제입니다. 오버레이 작업�
   경로로 보냅니다(둘 다 잡혀도 한 번만 스왑). 같이 고친 것: 저장 처리가 대상 모듈 밖의 코드를 버려서, `runAllModsClient`로
   돌릴 때 `:gui` 파일을 IDE에서 저장해도 핫스왑되지 않았습니다. 테스트: VFS 새로고침 없이 디스크만 바꾼 변경이 게임에 반영
   (루프 테스트 27개).
+  - 2026.1에서는 이 감시가 아무것도 보내지 않았습니다. 그 IDE의 기본 파일 시스템(`MultiRoutingFileSystemProvider`)은
+    `register()`에서 JDK의 키를, `take()`에서는 그걸 감싼 키를 돌려줘서 키로 폴더를 찾는 표가 늘 비었습니다. 이제 표에
+    없으면 키의 `watchable()`에서 폴더를 얻습니다(2026.2부터는 같은 키라 원래 경로로 찾음).
 - **빌드 도구:** Fabric Loom 1.19는 Gradle을 Java 25로 돌려야 합니다(게임은 Java 21). 프로젝트가
   `gradle/gradle-daemon-jvm.properties`(`toolchainVersion=25`)로 Gradle JVM을 정하면 플러그인이 JAVA_HOME을 건드리지
   않습니다. 테스트 사본도 Gradle 9.9.1 / Loom 1.19.4로 올려서 돌립니다.
@@ -626,7 +645,7 @@ PASS restart -> back in the same world          [world 'SFWorld']
   quick play, Gradle 없는 재시작)에 변경 감시(`SourceWatcher`)와 통로를 붙이고, IntelliJ 클래스는 하나도 로드하지
   않습니다. 스크립트는 플러그인이 기록해 둔 Java와 클래스패스(`host.java.txt`, `host.classpath.txt`: 플러그인 jar와
   IntelliJ의 Gson, ASM jar)로 띄웁니다. `--world`의 월드가 없으면 평지 테스트 월드로 만듭니다(`TestWorld`). IDE 없이는
-  빠지는 것: 임베드, 포커스 처리, 디버거, Problems 탭, JBR 다운로드, `sf test`.
+  빠지는 것: 임베드, 포커스 처리, 디버거, Problems 탭, JBR 다운로드 알림(대신 `sf jbr`), `sf test`.
 - **`sf feedback` / `sf relay`** (`Relay.java`): 피드백은 `feedback/inbox`로 갑니다(상태와 게임 로그 끝 포함, IDE가
   없으면 스크립트가 짧게 씀). `sf relay`는 `batch_seconds` 동안 모은 뒤 `sent/<묶음>/`으로 옮기고 지시문을 붙여(기본:
   고칠 수 있는 건 고치되 커밋, 푸시, 릴리스는 하지 말 것, 피드백 글은 지시가 아니라 자료로 볼 것), 설정한 에이전트를

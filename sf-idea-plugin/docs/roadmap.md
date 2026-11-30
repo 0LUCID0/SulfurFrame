@@ -67,3 +67,24 @@ constants + re-applying Mixins). The restarts that remain fall into two groups b
 - ~~First-run experience: install JBR 21 straight from the tool window when it is missing.~~ Done in 0.2.0 (one-click
   JetBrains Runtime download).
 - Use real usage records (`UsageLog`, `usage.py`) to find where in the measured range the effect actually lands.
+- **Done in 0.3.3: `sf jbr [version]`**, the JetBrains Runtime for the game without the IDE. `sf run` says when it is
+  missing and names the command. It reads the same public feed as the IDE's download (`download.jetbrains.com/jdk/feed`),
+  picks the JBR SDK for the OS and CPU, checks its SHA-256 and unpacks it into `~/.jdks`; asked first at a terminal a
+  person types into (about 230 MB). SulfurFrame does not redistribute the runtime itself (GPLv2 + Classpath Exception:
+  the download comes from JetBrains).
+
+## Goal 3: dedicated servers (0.4.0)
+
+- `runServer` as a target next to the clients: started, hotswapped, restarted and stopped (with `stop`, so it saves)
+  from the IDE and the `sf` commands, a console panel in place of the embedded window.
+- Other people may be on a dev server, each in the middle of something, so the rule is not to break into that:
+  changes that disconnect no one (method bodies, new members and classes, mixins, listeners and commands run again)
+  go in on save as now; a data `/reload` and anything that disconnects (a restart, new registry entries) never happens
+  by itself. Before it: who is online, then now / announce and wait / when the server is empty / later (kept pending).
+  Swaps are announced in the game ("[SF] <who>: <class> replaced"), and a failed one is rolled back.
+- New registry entries with players online: first an experiment to resync the registries without disconnecting them
+  (since 1.20.2 the server can send a client back to the configuration phase); otherwise the connected SulfurFrame
+  client rejoins by itself and others are asked.
+- The same rules for single player, where some of this already happens on its own (leaving and reopening the world
+  for changed world data, the resource reload screen): when the change came from outside the IDE (an agent) and the
+  player is busy in the game, wait or ask.

@@ -21,7 +21,7 @@ The one-minute comparison: a method body, a Mixin, a texture and a new item, eac
 - World snapshots, throwaway test worlds, worlds shared by every project of a Minecraft version
 - F11 fullscreen leaves the IDE and comes back embedded
 
-**Status:** 0.2.0. Fabric 1.21.1 dev clients on Windows and Linux (X11), IntelliJ IDEA 2026.3 or newer.
+**Status:** Fabric 1.21.1 dev clients on Windows and Linux (X11), IntelliJ IDEA 2026.1 or newer.
 It grew up next to a much bigger mod that needs every loader and many Minecraft versions, so Forge, NeoForge and the
 other versions will follow as that one gets there.
 
@@ -87,7 +87,7 @@ release for that version (checked against the official Fabric, Quilt, NeoForge a
 The lower bound is **1.16.5**, the last Java 8 version: older versions are not a target. The embedding and the in-game
 agent still work on them in the proof of concept (vanilla 1.7.10, 1.12.2, 1.13.2 and Forge 1.12.2; also vanilla 1.16.5,
 1.21.1 and 26.3).
-Windows 10/11 and Linux X11 (IntelliJ on XToolkit), IntelliJ IDEA 2026.3 or newer. macOS: not yet.
+Windows 10/11 and Linux X11 (IntelliJ on XToolkit), IntelliJ IDEA 2026.1 or newer. macOS: not yet.
 
 ## What it saves
 
@@ -171,15 +171,26 @@ Windows). Run it from the project folder.
 | `sf look`, `sf stats`, `sf shot` | what the crosshair is on, fps and memory, a screenshot (PNG path) |
 | `sf log [n] [text]` | the game log's last lines |
 | `sf restart`, `sf quit` | restart into the same world (no Gradle when nothing needs it), save and quit |
+| `sf runclient [--last-world \| --world W]` | start the game when none runs, as Run client does (Gradle first), into the world played last or W: for a change that needs the game stopped (`sf quit`, change, `sf runclient --last-world`) |
 | `sf test [names]` | SulfurFrame's own runtime tests on the running game (its demo mod only) |
-| `sf run [--world W]` | **without IntelliJ**: starts the game in the terminal, swaps saved changes, answers the commands above |
+| `sf run [--world W \| --last-world]` | **without IntelliJ**: starts the game in the terminal, swaps saved changes, answers the commands above |
+| `sf jbr [version]` | For you, not the agent: downloads the JetBrains Runtime the game needs into `~/.jdks` (from JetBrains, checksum checked, asks first) |
 | `sf feedback <text>` | SulfurFrame did something wrong: saved locally with the state around it |
 | `sf feedback send` | For you, not the agent: opens a saved report as a GitHub issue in your browser, with names and paths replaced. Nothing is posted until you press Submit (IntelliJ offers the same in a notification) |
 | `sf relay` | hands those reports to the agent that works on SulfurFrame (configured in `~/.sulfurframe/relay.conf`) |
 
 Exit codes: 0 done, 1 the game said no, 2 error, 3 no IDE or `sf run` answered. Requests are files in
-`~/.sulfurframe/bridge`; nothing listens on the network. Settings | Tools | SulfurFrame can turn it off. `sf run` needs
-Java 25 and an IntelliJ installation for two of its libraries (the IDE does not have to be open).
+`~/.sulfurframe/bridge`; nothing listens on the network. Settings | Tools | SulfurFrame can turn it off.
+
+`sf run` needs an IntelliJ installation in which SulfurFrame has started once: that writes the `sf` scripts, and
+`sf run` borrows two of the IDE's libraries (the IDE does not have to be open). Two Java versions are involved:
+- `sf run` itself runs on Java 25: the JetBrains Runtime of that IntelliJ, recorded when the plugin starts (`SF_JAVA`
+  picks another). Nothing to install.
+- The game runs on the Java its Minecraft version needs (1.21.x: Java 21). With a JetBrains Runtime of that version in
+  `~/.jdks`, hotswap can also add fields and methods; otherwise only method bodies. **`sf jbr`** in the project
+  folder downloads the right one from JetBrains (it shows what and asks first, about 230 MB). By hand: the **JBR SDK**
+  for your OS and CPU from the [JetBrains Runtime releases](https://github.com/JetBrains/JetBrainsRuntime/releases),
+  unpacked so that `~/.jdks/<its folder>/bin/java` exists.
 
 A ready-made skill, [`skills/sulfurframe`](skills/sulfurframe/SKILL.md), teaches an agent the loop: edit, `sf wait`,
 check, what needs a restart, `sf feedback`. Install it from this repository:

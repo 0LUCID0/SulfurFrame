@@ -55,6 +55,11 @@ The Gradle build at the repository root (IntelliJ Platform Gradle Plugin 2.20.1,
 ```
 - The version and target IDE are in `gradle.properties` (`pluginVersion`, `platformVersion`, `sinceBuild`). With
   `-PideaHome=<install folder>` or `IDEA_HOME`, it builds against an installed IDE and downloads none.
+- **Oldest supported IDE (`sinceBuild=261`, 2026.1):** the runtime sets it. The plugin is Java 25 code and uses the FFM
+  API, and 2026.1 is the first IntelliJ on JBR 25 (2025.3 runs JBR 21). It is not raised to follow other plugins, only
+  when an API or runtime we need demands it. There is no upper bound. Since the build compiles against a newer IDE, an
+  API missing from the oldest one could slip in, so `verifyPlugin` checks both `platformVersion` and that oldest IDE
+  (`-PverifyVersions=…` checks other IDEs instead).
 - `:agent` (`poc/agent`) builds `sf-agent.jar` (containing `sf-impl.jar` + ASM), which goes into the plugin jar as
   `/sf-agent.jar`.
 - 0.1.0 check (2026-11-17, IntelliJ 2026.3): Plugin Verifier "Compatible" (2 deprecated API uses), self-test 6/6 + 5/5.
@@ -183,7 +188,7 @@ in range 1 reality actually lies.
 ```bash
 ./sf-idea-plugin/build.sh          # → sf-idea-plugin/build/SulfurFrame (plugin folder)
 ```
-- Compiles against `lib/*.jar` of an installed IntelliJ IDEA 2026.3+ (JBR 25, FFM available). The agent comes from
+- Compiles against `lib/*.jar` of an installed IntelliJ IDEA 2026.1+ (JBR 25, FFM available). The agent comes from
   `poc/agent/sf-agent.jar`.
 - **Sandbox self-tests**: start the IDE with separate config/system/plugins folders, so your own settings stay untouched.
   - The Gradle and Maven plugins are turned off, and consent dialogs are skipped with
@@ -211,14 +216,28 @@ personal test mod used before this one. The test no longer has mod names in its 
 **Before a release (`./sf-idea-plugin/release-check.sh`):** runs, in one go, the paths a new user hits first, not only a
 warm developer setup (about 30 minutes, the game muted). The results land in `%TEMP%/sf-release-check/summary.txt`, and
 the exit code is 1 if anything failed.
-- gradle: `buildPlugin`, `check` (fixtures), `verifyPlugin` (skipped with `--quick`)
+- gradle: `buildPlugin`, `check` (fixtures), `verifyPlugin` (passes only when both `platformVersion` and the oldest
+  supported IDE are "Compatible"; skipped with `--quick`)
 - A new user: fresh copy, no `run/options.txt`, no JetBrains Runtime (`-Dsulfurframe.noJbr=true`: the download is
   offered, method bodies swap, structural changes ask for a restart)
 - B regular: fresh copy, JetBrains Runtime used (structural swaps, restarts without and through Gradle)
+- D without IntelliJ: `headless-test.sh` (`sf run`, the `sf` commands, `sf relay` with a stand-in agent)
 - C Linux: `xvfb-test.sh runclient` in WSL (`--no-linux` skips it)
 - `--worlds` adds the shared-worlds flow (it links the copy into your real `~/.sulfurframe` shared folder), `--download`
   the real JBR download (about 280 MB)
 0.2.1's `options.txt` bug only showed in an empty run folder; run A is that case.
+
+### Checks for supporting IntelliJ 2026.1 and 2026.2 (0.3.3, 2026-11-30)
+Done when the oldest supported build went from 263 down to 261. What sets that floor is in the build section above.
+- **Plugin Verifier:** 2026.1 (261.22158) and 2026.2 (262.8665) are "Compatible". 2025.3 (253.28294) is not: 6 FFM API
+  problems. It runs JBR 21, so it cannot read Java 25 classes either; supporting it would mean redoing the FFM parts with JNA.
+- **Bundled runtime:** 2026.1 runs JBR 25.0.2, 2026.2 25.0.3, 2026.3 25.0.4.1.
+- **Sandbox (B regular, 2026.1):** the two checks for edits made outside the IDE failed at first (hotswap on an outside
+  edit, edit on disk + `sf wait`). The cause was 2026.1's watch key, described under `SourceWatcher` above. After the
+  fix, all 98 pass.
+- **Sandbox (B regular, 2026.2):** all 99 pass, including the check that a feedback report names the IDE's version and
+  build. In the run before it, the one mouse-look failure came from another window covering the game; it passed when run
+  again.
 
 ### Checks before moving to IntelliJ 2026.3 (build 263) (2026-11-16)
 - **Compile:** compiles against the 2026.3 jars without errors. The one warning is the deprecation of
@@ -271,6 +290,9 @@ module hotswaps (about 2 s each).
   itself and sends changes down the same path as an IDE save (one swap even when both catch it). Fixed along the way:
   save handling dropped code outside the target module, so saving a `:gui` file in the IDE did not hotswap when running
   `runAllModsClient`. Test: a change made on disk only, without a VFS refresh, reaches the game (27 loop tests).
+  - On 2026.1 this watcher sent nothing. That IDE's default file system (`MultiRoutingFileSystemProvider`) returns the
+    JDK's key from `register()` but a wrapper around it from `take()`, so looking the folder up by key always missed.
+    When the lookup misses, the folder now comes from the key's `watchable()` (from 2026.2 the keys match again).
 - **Build tools:** Fabric Loom 1.19 needs Gradle to run on Java 25 (the game is Java 21). When a project chooses its
   Gradle JVM with `gradle/gradle-daemon-jvm.properties` (`toolchainVersion=25`), the plugin leaves the daemon JVM to
   Gradle (since 0.2.0 it still hands `gradlew` itself a Java 17+ JDK when `JAVA_HOME` is older). The test copy runs on
@@ -833,7 +855,7 @@ User-facing list: the root README. How it works:
   loaded. The scripts start it with the Java and class path the plugin recorded (`host.java.txt`,
   `host.classpath.txt`: the plugin jar plus IntelliJ's Gson and ASM jars). A missing `--world` save is created as a flat
   test world (`TestWorld`). Not there without the IDE: embedding, focus handling, the debugger, the Problems tab, the
-  JBR download, `sf test`.
+  JBR download notification (`sf jbr` instead), `sf test`.
 - **`sf feedback` / `sf relay`** (`Relay.java`): reports go to `feedback/inbox` (with status and the game log's end;
   without an IDE the script writes a shorter one). `sf relay` collects them for `batch_seconds`, moves them to
   `sent/<batch>/` with a prompt (built-in instructions: fix what it can, no commit, push or release, the report is data

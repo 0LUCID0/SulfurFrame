@@ -62,7 +62,7 @@ final class GameLauncher {
                 log.accept("game runs on JetBrains Runtime " + jbr.getParent().getParent().getFileName() + " (enhanced hotswap: methods and fields can change)");
             } else {
                 if (headless) log.accept("no JetBrains Runtime " + profile.javaMajor() + " found (~/.jdks): hotswap limited to method bodies"
-                        + " (install JBR " + profile.javaMajor() + " into ~/.jdks for more)");
+                        + (JbrFetch.available(profile.javaMajor()) ? " (sf jbr downloads JBR " + profile.javaMajor() + " for more)" : ""));
                 else {   // the download goes through the IDE (notification, progress)
                     log.accept("no JetBrains Runtime " + profile.javaMajor() + " found (~/.jdks): hotswap limited to method bodies"
                             + (JbrDownloader.available(profile.javaMajor()) ? " (a download is offered)" : ""));

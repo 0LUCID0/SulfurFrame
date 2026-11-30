@@ -56,14 +56,17 @@ public final class HeadlessHost implements GameHost {
         var a = new ArrayList<>(List.of(args));
         if (!a.isEmpty() && a.get(0).equals("relay")) System.exit(Relay.main(a.subList(1, a.size())));
         if (!a.isEmpty() && a.get(0).equals("feedback-send")) System.exit(IssueReport.main(a.subList(1, a.size())));
+        if (!a.isEmpty() && a.get(0).equals("jbr")) System.exit(JbrFetch.main(a.subList(1, a.size())));
         if (a.isEmpty() || !a.get(0).equals("run")) { System.out.println(usage()); System.exit(a.isEmpty() ? 2 : 0); }
         a.remove(0);
         String want = null, world = "";
+        boolean lastWorld = false;
         Path dir = Path.of("").toAbsolutePath();
         for (int i = 0; i < a.size(); i++) {
             switch (a.get(i)) {
                 case "--target" -> want = a.get(++i);
                 case "--world" -> world = a.get(++i);
+                case "--last-world" -> lastWorld = true;
                 case "-h", "--help" -> { System.out.println(usage()); return; }
                 default -> dir = Path.of(a.get(i)).toAbsolutePath();
             }
@@ -81,17 +84,24 @@ public final class HeadlessHost implements GameHost {
                 System.exit(1);
             }
         }
+        if (lastWorld && world.isEmpty()) {
+            world = TempWorlds.lastPlayed(SharedInstance.runDir(t).resolve("saves"));
+            if (world.isEmpty()) System.err.println("sf run: no world played yet in this project; starting at the title screen");
+        }
         var host = new HeadlessHost(dir, t);
         System.exit(host.run(world));
     }
 
     static String usage() {
         return """
-                sf run [--target <where>] [--world <save>] [project dir]
+                sf run [--target <where>] [--world <save> | --last-world] [project dir]
                   Starts the mod's client without IntelliJ (JetBrains Runtime from ~/.jdks when there is one), swaps
                   saved changes into it and answers the other sf commands. Ctrl+C or closing the game ends it.
                   --target  which client when the folder has several (as listed when it is wrong)
-                  --world   save folder to start in (quick play, 1.20+)""";
+                  --world   save folder to start in (quick play, 1.20+)
+                  --last-world  the world played last in this project
+                sf jbr [version]
+                  Downloads the JetBrains Runtime the project's game needs into ~/.jdks (asks first).""";
     }
 
     private int run(String world) throws Exception {

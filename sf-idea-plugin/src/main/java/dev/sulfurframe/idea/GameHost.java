@@ -34,6 +34,15 @@ interface GameHost {
     void hotswapAsync();
     void restartAsync();
 
+    /**
+     * Start the game when none runs, as Run client does (through Gradle, so a build change is built), into the save
+     * folder {@code world} when not empty. Returns at once; throws Failure when it cannot start. Only the IDE: sf run
+     * ends with its game.
+     */
+    default void startClient(String world) throws Exception {
+        throw new Bridge.Failure("sf runclient needs the IDE; without it, start the game again with sf run [--world W | --last-world]");
+    }
+
     /** What the crosshair is on; false when the game did not answer. Blocking. */
     boolean inspect();
     Map<String, String> lastLook();

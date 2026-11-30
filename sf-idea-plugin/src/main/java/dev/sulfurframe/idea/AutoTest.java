@@ -279,6 +279,10 @@ final class AutoTest {
                 try { if (com.intellij.openapi.util.SystemInfo.isWindows) mouseLookCheck(p, p.selectedTarget().dir().resolve("run/logs/latest.log")); } catch (Exception ex) { check("mouse look", false, ex.toString()); }
         }
         uiChecks(p);
+        // last: sf runclient runs for minutes in a console window of its own (the IDE has no console to share), which
+        // takes the foreground; checks that need the game in front (mouse look, F11) are done by then
+        if (probe != null && realMod == null && !Boolean.getBoolean("sulfurframe.autotest.mojang") && !"bridge".equals(System.getProperty("sulfurframe.autotest.only")))
+            try { runClientFlow(p, world); } catch (Exception ex) { check("sf runclient flow", false, ex.toString()); }
         lines.add("game pid " + e.gamePid() + " left running for inspection");
     }
 
@@ -337,6 +341,29 @@ final class AutoTest {
                         firstLine(log, "starting through Gradle", "started ") + ", window after " + p.launcherWindowMillis() / 1000 + " s");
             }
         }
+    }
+
+    /**
+     * A change that needs the game stopped first, as an agent does it: sf quit, change the build, sf runclient
+     * --last-world. It starts through Gradle and lands back in the world that was open, embedded.
+     */
+    private static void runClientFlow(SulfurPanel p, String world) throws Exception {
+        var t = p.selectedTarget();
+        Path dir = t.dir();
+        var busy = sf(dir, "runclient");
+        check("sf runclient while the game runs -> exit 1, points to sf restart", busy.code == 1 && busy.out.contains("sf restart"), busy.code + " " + busy.out);
+        String open = p.openWorld();
+        var q = sf(dir, "quit");
+        check("sf quit -> the game saved and quit", q.code == 0 && q.out.contains("quit"), q.code + " " + q.out);
+        Path props = t.dir().resolve("gradle.properties");
+        if (Files.exists(props)) Files.setLastModifiedTime(props, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
+        int mark = p.logText().length();
+        var r = sf(dir, "runclient", "--last-world");
+        String log = p.logText().substring(Math.min(mark, p.logText().length()));
+        check("sf quit, build changed, sf runclient --last-world -> through Gradle, back in the same world, embedded",
+                r.code == 0 && r.out.contains("world '" + (open.isEmpty() ? world : open) + "'") && p.embedder.attached()
+                        && (!Files.exists(props) || log.contains("starting through Gradle")),
+                r.code + " " + r.out + " / " + firstLine(log, "starting through Gradle", "started "));
     }
 
     /**
@@ -720,6 +747,8 @@ final class AutoTest {
         String fbText = fbFile != null && Files.exists(fbFile) ? Files.readString(fbFile) : "";
         check("sf feedback -> saved locally with the game's state", fbText.contains("self-test: the bridge flow") && fbText.contains("game: running")
                 && fbText.contains("## Game log"), fb.code + " " + fb.out);
+        String fbVersions = fbText.lines().filter(l -> l.startsWith("plugin ")).findFirst().orElse("");
+        check("sf feedback -> names the IDE's version and build", fbVersions.matches(".*, IDE .+ \\(\\w+-\\d+\\.\\d+.*\\), runtime .*"), fbVersions);
         if (fbFile != null) Files.deleteIfExists(fbFile);
         // sf run (no IDE) starts the host from the class path this IDE wrote: IntelliJ's plugin class loader gives no
         // code source, which once left it unwritten (ClassNotFoundException: HeadlessHost)

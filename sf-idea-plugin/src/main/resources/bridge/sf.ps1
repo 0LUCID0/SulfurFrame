@@ -4,7 +4,7 @@
 $sfHome = if ($env:SULFURFRAME_HOME) { $env:SULFURFRAME_HOME } else { Join-Path $HOME '.sulfurframe' }
 $root = Join-Path $sfHome 'bridge'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-if ($args.Count -gt 0 -and ($args[0] -eq 'run' -or $args[0] -eq 'relay' -or ($args[0] -eq 'feedback' -and $args.Count -gt 1 -and $args[1] -eq 'send'))) {   # no IDE: the host (or the feedback relay, or sending a report) runs here, in the foreground
+if ($args.Count -gt 0 -and ($args[0] -eq 'run' -or $args[0] -eq 'relay' -or $args[0] -eq 'jbr' -or ($args[0] -eq 'feedback' -and $args.Count -gt 1 -and $args[1] -eq 'send'))) {   # no IDE: the host (or the feedback relay, or sending a report) runs here, in the foreground
     $bin = Join-Path $sfHome 'bin'
     $java = if ($env:SF_JAVA) { $env:SF_JAVA } elseif (Test-Path (Join-Path $bin 'host.java.txt')) { [IO.File]::ReadAllLines((Join-Path $bin 'host.java.txt'), $utf8)[0] } else { 'java' }
     $jar = if ($env:SF_HOST_JAR) { $env:SF_HOST_JAR } elseif (Test-Path (Join-Path $bin 'host.classpath.txt')) { [IO.File]::ReadAllLines((Join-Path $bin 'host.classpath.txt'), $utf8)[0] } else { $null }

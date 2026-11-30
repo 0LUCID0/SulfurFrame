@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/bcd5bcc8-3e16-4c39-ae28-bc25e90f8ea3
 - 월드 스냅샷, 버려도 되는 테스트 월드, 같은 마인크래프트 버전의 모든 프로젝트가 함께 쓰는 월드
 - F11 전체화면이면 IDE 밖으로 나갔다가, 다시 누르면 IDE 안으로 돌아옵니다
 
-**현황:** 0.2.0. Windows와 Linux(X11)의 Fabric 1.21.1 개발 클라이언트, IntelliJ IDEA 2026.3 이상.
+**현황:** Windows와 Linux(X11)의 Fabric 1.21.1 개발 클라이언트, IntelliJ IDEA 2026.1 이상.
 모든 로더와 여러 마인크래프트 버전이 필요한 훨씬 큰 모드 옆에서 자랐기 때문에, Forge, NeoForge와 다른 버전도 그쪽이
 넓어지는 대로 따라갑니다.
 
@@ -88,7 +88,7 @@ Forge 공식 버전 목록으로 확인)
 
 하한은 마지막 Java 8 버전인 **1.16.5**입니다. 그보다 오래된 버전은 대상이 아닙니다. 임베드와 게임 안 에이전트는 개념 검증에서는
 그 버전들에서도 동작합니다(바닐라 1.7.10, 1.12.2, 1.13.2와 Forge 1.12.2, 그리고 바닐라 1.16.5, 1.21.1, 26.3).
-Windows 10/11과 Linux X11(IntelliJ를 XToolkit으로), IntelliJ IDEA 2026.3 이상. macOS는 아직.
+Windows 10/11과 Linux X11(IntelliJ를 XToolkit으로), IntelliJ IDEA 2026.1 이상. macOS는 아직.
 
 ## 얼마나 줄어드나
 
@@ -168,15 +168,26 @@ SulfurFrame이 `~/.sulfurframe/bin`에 작은 `sf` 명령을 둡니다(POSIX 셸
 | `sf look`, `sf stats`, `sf shot` | 조준점 대상, fps와 메모리, 스크린샷(PNG 경로) |
 | `sf log [n] [글자]` | 게임 로그의 마지막 줄 |
 | `sf restart`, `sf quit` | 같은 월드로 재시작(필요 없으면 Gradle 없이), 저장하고 종료 |
+| `sf runclient [--last-world \| --world W]` | 게임이 꺼져 있을 때 Run client처럼(Gradle 먼저) 시작, 마지막에 플레이한 월드나 W로 바로 들어감. 게임을 멈춰야 하는 변경에: `sf quit`, 변경, `sf runclient --last-world` |
 | `sf test [이름]` | 실행 중인 게임에 SulfurFrame 자체 런타임 테스트(데모 모드에서만) |
-| `sf run [--world W]` | **IntelliJ 없이**: 터미널에서 게임을 띄우고, 저장한 변경을 스왑하고, 위 명령에 답함 |
+| `sf run [--world W \| --last-world]` | **IntelliJ 없이**: 터미널에서 게임을 띄우고, 저장한 변경을 스왑하고, 위 명령에 답함 |
+| `sf jbr [버전]` | 에이전트가 아니라 사용자용: 게임에 필요한 JetBrains Runtime을 `~/.jdks`에 받음(JetBrains에서, 체크섬 확인, 먼저 물음) |
 | `sf feedback <글>` | SulfurFrame이 잘못 동작했을 때: 그 순간의 상태와 함께 로컬에 저장 |
 | `sf feedback send` | 에이전트가 아니라 사용자가 실행: 저장된 보고를 이름·경로를 가린 GitHub 이슈로 브라우저에 엽니다. Submit을 눌러야 올라갑니다 (IntelliJ 알림에서도 같은 일을 할 수 있음) |
 | `sf relay` | 그 피드백을 SulfurFrame을 고치는 에이전트에게 넘김(`~/.sulfurframe/relay.conf`에서 설정) |
 
 종료 코드: 0 완료, 1 게임이 거부, 2 오류, 3 응답하는 IDE나 `sf run`이 없음. 요청은 `~/.sulfurframe/bridge`의
-파일로 주고받고, 네트워크로 듣는 것은 없습니다. Settings | Tools | SulfurFrame에서 끌 수 있습니다. `sf run`에는
-Java 25와, 라이브러리 두 개를 빌려 쓰기 위한 IntelliJ 설치가 필요합니다(IDE를 켤 필요는 없음).
+파일로 주고받고, 네트워크로 듣는 것은 없습니다. Settings | Tools | SulfurFrame에서 끌 수 있습니다.
+
+`sf run`에는 SulfurFrame이 한 번은 켜진 IntelliJ 설치가 필요합니다. 그때 `sf` 스크립트가 만들어지고, `sf run`은 IDE의
+라이브러리 두 개를 빌려 씁니다(IDE를 켤 필요는 없음). Java는 두 가지가 쓰입니다.
+- `sf run` 자체는 Java 25로 돕니다. 플러그인이 켜질 때 적어 둔 그 IntelliJ의 JetBrains Runtime을 쓰므로(`SF_JAVA`로
+  바꿀 수 있음) 따로 설치할 것은 없습니다.
+- 게임은 그 마인크래프트 버전이 요구하는 Java로 돕니다(1.21.x는 Java 21). 그 버전의 JetBrains Runtime이 `~/.jdks`에
+  있으면 필드와 메서드 추가도 핫스왑되고, 없으면 메서드 본문만 됩니다. 프로젝트 폴더에서 **`sf jbr`**를 실행하면 맞는 것을
+  JetBrains에서 받아 줍니다(무엇을 받을지 보여 주고 먼저 물음, 약 230 MB). 직접 받으려면
+  [JetBrains Runtime 릴리스](https://github.com/JetBrains/JetBrainsRuntime/releases)에서 OS와 CPU에 맞는 **JBR SDK**를 받아
+  `~/.jdks/<그 폴더>/bin/java`가 생기도록 풀어 주세요.
 
 에이전트에게 사용 흐름(수정, `sf wait`, 확인, 재시작이 필요한 경우, `sf feedback`)을 알려 주는 스킬
 [`skills/sulfurframe`](skills/sulfurframe/SKILL.md)이 준비되어 있습니다. 이 저장소에서 바로 설치할 수 있습니다.

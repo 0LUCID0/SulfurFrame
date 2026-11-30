@@ -4,7 +4,7 @@
 # there and prints the answer. Written by the SulfurFrame plugin into ~/.sulfurframe/bin; edits are overwritten.
 home="${SULFURFRAME_HOME:-$HOME/.sulfurframe}"
 root="$home/bridge"
-if [ "$1" = "run" ] || [ "$1" = "relay" ] || { [ "$1" = "feedback" ] && [ "$2" = "send" ]; }; then   # no IDE: the host (or the feedback relay, or sending a report) runs here, in the foreground
+if [ "$1" = "run" ] || [ "$1" = "relay" ] || [ "$1" = "jbr" ] || { [ "$1" = "feedback" ] && [ "$2" = "send" ]; }; then   # no IDE: the host (or the feedback relay, or sending a report) runs here, in the foreground
   java="${SF_JAVA:-$(head -n 1 "$home/bin/host.java.txt" 2>/dev/null | tr -d '\r')}"
   jar="${SF_HOST_JAR:-$(head -n 1 "$home/bin/host.classpath.txt" 2>/dev/null | tr -d '\r')}"
   if [ -z "$jar" ]; then echo "sf run: no SulfurFrame jar known yet: open IntelliJ with SulfurFrame once, or set SF_HOST_JAR" >&2; exit 3; fi

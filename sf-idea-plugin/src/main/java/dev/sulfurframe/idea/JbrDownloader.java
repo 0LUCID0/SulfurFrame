@@ -1,8 +1,5 @@
 package dev.sulfurframe.idea;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.intellij.notification.NotificationAction;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
@@ -33,13 +30,9 @@ import java.util.function.Consumer;
  * JBR exists for Java 17, 21 and 25 (Minecraft 1.18-1.20.4, 1.20.5-1.21.x, 26.x); 8 and 16 have none.
  */
 final class JbrDownloader {
-    static final String FEED = "https://download.jetbrains.com/jdk/feed/v1/jdks.json";
-
-    /** A JBR SDK package from the feed. */
-    record Pkg(String version, String url, String sha256, long size, String rootPrefix, String folder) {}
-
-    /** Java versions JetBrains publishes a JBR SDK for, of those Minecraft needs. */
-    static boolean available(int major) { return major == 17 || major == 21 || major == 25; }
+    // the feed, its packages, OS and CPU names: JbrFetch (no IntelliJ classes, shared with sf jbr)
+    static final String FEED = JbrFetch.FEED;
+    static boolean available(int major) { return JbrFetch.available(major); }
 
     private static final Set<Integer> offered = ConcurrentHashMap.newKeySet();
 
@@ -66,7 +59,7 @@ final class JbrDownloader {
             @Override public void run(ProgressIndicator ind) {
                 try {
                     ind.setText("Looking up JetBrains Runtime " + major);
-                    Pkg p = find(major);
+                    JbrFetch.Pkg p = find(major);
                     if (p == null) { done("No JetBrains Runtime " + major + " for " + os() + "/" + arch() + " in the JetBrains feed", NotificationType.WARNING, null); return; }
                     Path home = install(p, jdksDir(), ind);
                     log.accept("JetBrains Runtime " + p.version() + " installed in " + home + ": the next start of the game uses it");
@@ -88,25 +81,11 @@ final class JbrDownloader {
         n.notify(null);
     }
 
-    static Path jdksDir() { return Path.of(System.getProperty("user.home"), ".jdks"); }
+    static Path jdksDir() { return JbrFetch.jdksDir(); }
 
     /** The plain JBR SDK of this Java version for this OS and CPU (tar.gz), newest first in the feed; null if none. */
-    static Pkg find(int major) throws IOException {
-        String os = os(), arch = arch();
-        JsonObject root = JsonParser.parseString(HttpRequests.request(FEED).productNameAsUserAgent().readString()).getAsJsonObject();
-        for (JsonElement e : root.getAsJsonArray("jdks")) {
-            JsonObject j = e.getAsJsonObject();
-            if (!"JetBrains".equals(str(j, "vendor")) || !"Runtime".equals(str(j, "product"))) continue;
-            if (!str(j, "flavour").isEmpty() || j.has("preview") && j.get("preview").getAsBoolean()) continue;   // JCEF, DCEVM; previews
-            if (!j.has("jdk_version_major") || j.get("jdk_version_major").getAsInt() != major) continue;
-            for (JsonElement pe : j.getAsJsonArray("packages")) {
-                JsonObject p = pe.getAsJsonObject();
-                if (!os.equals(str(p, "os")) || !arch.equals(str(p, "arch")) || !"targz".equals(str(p, "package_type"))) continue;
-                return new Pkg(str(j, "jdk_vendor_version"), str(p, "url"), str(p, "sha256"),
-                        p.has("archive_size") ? p.get("archive_size").getAsLong() : -1, str(p, "package_root_prefix"), str(p, "install_folder_name"));
-            }
-        }
-        return null;
+    static JbrFetch.Pkg find(int major) throws IOException {
+        return JbrFetch.pick(HttpRequests.request(FEED).productNameAsUserAgent().readString(), major, os(), arch());
     }
 
     /**
@@ -114,7 +93,7 @@ final class JbrDownloader {
      * first and moved in place at the end, so a cancelled or broken download never looks like an installed JBR.
      * An existing folder of the same name is kept if it already is that JBR.
      */
-    static Path install(Pkg p, Path dir, ProgressIndicator ind) throws IOException {
+    static Path install(JbrFetch.Pkg p, Path dir, ProgressIndicator ind) throws IOException {
         if (p.folder().isEmpty() || p.folder().contains("/") || p.folder().contains("\\") || p.folder().contains(".."))
             throw new IOException("unexpected install folder name: " + p.folder());
         Files.createDirectories(dir);
@@ -172,19 +151,8 @@ final class JbrDownloader {
         }
     }
 
-    private static String str(JsonObject o, String k) { return o.has(k) && !o.get(k).isJsonNull() ? o.get(k).getAsString() : ""; }
-
-    /** The feed's OS names. */
-    static String os() {
-        String n = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        return n.startsWith("windows") ? "windows" : n.startsWith("mac") ? "macOS" : "linux";
-    }
-
-    /** The feed's CPU names. */
-    static String arch() {
-        String a = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
-        return a.equals("amd64") || a.equals("x86_64") ? "x86_64" : a.equals("aarch64") || a.equals("arm64") ? "aarch64" : a;
-    }
+    static String os() { return JbrFetch.os(); }
+    static String arch() { return JbrFetch.arch(); }
 
     private JbrDownloader() {}
 }

@@ -41,12 +41,14 @@ public class IssueReportSelfTest {
         var log = new StringBuilder();
         for (int i = 0; i < 60; i++) log.append("[12:00:").append(i).append("] [Render thread/INFO] a long line of the game log that says something about coolmod ").append("x".repeat(80)).append('\n');
         Files.writeString(f, "# SulfurFrame feedback\n\n## What the agent reported\n\nThe swap said redefined but coolmod kept the old code.\n\n"
-                + "## State\n\nplugin 0.3.0\n\n```\n" + text + "\n```\n\n## Game log (last 60 lines)\n\n```\n" + log + "```\n", StandardCharsets.UTF_8);
+                + "## State\n\nplugin 0.3.3, IDE IntelliJ IDEA 2026.1.2 (IU-261.22158.277), runtime JetBrains s.r.o. 25.0.2, Windows 11\n\n```\n" + text + "\n```\n\n## Game log (last 60 lines)\n\n```\n" + log + "```\n", StandardCharsets.UTF_8);
         var issue = IssueReport.build(f);
         expect(failures, "address short enough", issue.url().length() <= 7600, true);
         expect(failures, "title from the report, redacted", issue.title(), "sf feedback: The swap said redefined but <project> kept the old code.");
         expect(failures, "report kept", issue.body().contains("## What the agent reported"), true);
         expect(failures, "game log cut", issue.body().contains("Game log (last 60 lines)"), false);
+        expect(failures, "IDE version kept while the status is cut", issue.body().contains("IDE IntelliJ IDEA 2026.1.2 (IU-261.22158.277)"), true);
+        expect(failures, "outside the IDE", Bridge.ideVersion(), "none (sf run)");
         expect(failures, "file name redacted", issue.body().contains("coolmod"), false);
         expect(failures, "project from the file name", IssueReport.projectOf(f), "coolmod");
         expect(failures, "unsent: the new report", IssueReport.unsent(dir), List.of(f));
