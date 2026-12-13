@@ -48,6 +48,8 @@ public final class GameEmbedder implements GameView {
     /** The game asked for fullscreen (F11): it is out of the IDE, covering the IDE's monitor. */
     private volatile boolean fullscreen;
     private volatile long fullscreenHwnd;
+    /** When the game was last made a child of the canvas (attach, unpark, back from fullscreen). */
+    private volatile long embeddedAt;
 
     public void setAspect(double a) { aspect = a; syncBounds(0); canvas.repaint(); }
     public double aspect() { return aspect; }
@@ -112,7 +114,7 @@ public final class GameEmbedder implements GameView {
         if (game != 0) detach();
         long c = canvasHwnd();
         if (c == 0) { log.accept("canvas has no native window yet"); return false; }
-        game = hwnd; gamePid = pid;
+        game = hwnd; gamePid = pid; embeddedAt = System.currentTimeMillis();
         savedStyle = Win32.getLongPtr(hwnd, Win32.GWL_STYLE);
         savedExStyle = Win32.getLongPtr(hwnd, Win32.GWL_EXSTYLE);
         long chrome = Win32.WS_POPUP | Win32.WS_CAPTION | Win32.WS_THICKFRAME | Win32.WS_SYSMENU | Win32.WS_MINIMIZEBOX | Win32.WS_MAXIMIZEBOX;
@@ -307,7 +309,7 @@ public final class GameEmbedder implements GameView {
         long style = Win32.getLongPtr(h, Win32.GWL_STYLE);
         boolean popup = (style & Win32.WS_POPUP) != 0;
         if (fullscreen) { if (!popup) SwingUtilities.invokeLater(() -> exitFullscreen(h)); return; }
-        if (!popup) { popupSince = 0; return; }
+        if (!popup) { popupSince = 0; watchChild(h, style); return; }
         long now = System.currentTimeMillis();
         if (popupSince == 0) popupSince = now;
         Boolean says = fullscreenHint.get();
@@ -321,6 +323,57 @@ public final class GameEmbedder implements GameView {
         Win32.setLongPtr(h, Win32.GWL_STYLE, (style & ~(Win32.WS_POPUP | Win32.WS_CAPTION | Win32.WS_THICKFRAME)) | Win32.WS_CHILD | Win32.WS_VISIBLE);
         SwingUtilities.invokeLater(() -> syncBounds(Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW));
         if (borderlessFixes++ == 0) log.accept("game window turned borderless but is not fullscreen (the game says so): kept in the IDE");
+    }
+
+    private long childCheckedAt, restoredAt;
+    private int childFixes, iconicFixes;
+
+    /**
+     * The embedded game is a plain child (no WS_POPUP), but that does not mean GLFW agrees:
+     *   - a game that starts fullscreen (options.txt fullscreen:true, e.g. saved by an F11 in an earlier run) creates a
+     *     WS_POPUP window on the monitor, and attachWindow strips that style, so the F11 check above never saw it. GLFW
+     *     still has the window "on the monitor": when the game loses the focus (switching to another app) it iconifies
+     *     it, which inside the panel leaves only a minimized title bar, and on the restore (a click on that bar, or a
+     *     resize) it fits the window to the whole monitor again, so the panel only shows its top-left corner. The game's
+     *     own word (the agent's report) decides, as on X11: fullscreen -> out of the IDE, as for F11.
+     *   - an iconic child while the panel is not hidden by us (the throttler minimizes only in HIDDEN): restore it and
+     *     lay it out again, never leave the user a title bar.
+     *   - a caption or frame GLFW put back (it recomputes the styles when it leaves fullscreen): strip it again.
+     * Watchdog thread; at most every 500 ms (the agent's report is a file read).
+     */
+    private void watchChild(long h, long style) {
+        long now = System.currentTimeMillis();
+        if (now - childCheckedAt < 500) return;
+        childCheckedAt = now;
+        // the report is written once a second: one from before a re-embed (exitFullscreen, unpark) may still say true
+        if (now - embeddedAt >= 2500 && Boolean.TRUE.equals(fullscreenHint.get())) {
+            log.accept("game is fullscreen for GLFW while embedded (it started fullscreen, or F11 was missed): out of the IDE");
+            SwingUtilities.invokeLater(() -> enterFullscreen(h));
+            return;
+        }
+        if (Win32.isIconic(h)) {
+            if (throttler.state() == Throttler.State.HIDDEN || now - restoredAt < 1000) return;
+            restoredAt = now;
+            Win32.showWindow(h, Win32.SW_SHOWNOACTIVATE);
+            SwingUtilities.invokeLater(this::relayout);
+            if (iconicFixes++ < 3) log.accept("embedded game window was minimized (style 0x" + Long.toHexString(style) + "): restored it");
+            return;
+        }
+        if ((style & (Win32.WS_CAPTION | Win32.WS_THICKFRAME)) != 0) {
+            Win32.setLongPtr(h, Win32.GWL_STYLE, (style & ~(Win32.WS_CAPTION | Win32.WS_THICKFRAME)) | Win32.WS_CHILD | Win32.WS_VISIBLE);
+            SwingUtilities.invokeLater(this::relayout);
+            if (childFixes++ < 3) log.accept("embedded game window got a title bar back (style 0x" + Long.toHexString(style) + "): removed it");
+        }
+    }
+
+    /** Fit the game to the canvas again, with a size change first so it gets a WM_SIZE and resizes its framebuffer. */
+    private void relayout() {
+        long h = game;
+        if (h == 0 || !Win32.isWindow(h)) return;
+        var cr = Win32.clientRect(canvasHwnd());
+        if (cr != null) Win32.setWindowPos(h, 0, 0, 0, Math.max(1, cr.width() - 1), Math.max(1, cr.height() - 1),
+                Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_ASYNCWINDOWPOS);
+        syncBounds(Win32.SWP_FRAMECHANGED | Win32.SWP_SHOWWINDOW);
     }
 
     private void enterFullscreen(long h) {
