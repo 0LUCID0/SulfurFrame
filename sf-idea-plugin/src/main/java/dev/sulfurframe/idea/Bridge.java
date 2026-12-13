@@ -39,7 +39,9 @@ final class Bridge {
             String id = ProcessHandle.current().pid() + "-" + Integer.toHexString(projectDir.toAbsolutePath().normalize().toString().hashCode());
             Path dir = ROOT.resolve(id);
             Files.createDirectories(dir.resolve("req"));
-            Files.writeString(dir.resolve("session.txt"), projectDir.toAbsolutePath().normalize() + "\n" + ProcessHandle.current().pid() + "\n", StandardCharsets.UTF_8);
+            // project folder, process, and which kind of session (sf status says who answered)
+            Files.writeString(dir.resolve("session.txt"), projectDir.toAbsolutePath().normalize() + "\n" + ProcessHandle.current().pid() + "\n"
+                    + kind(p) + "\n", StandardCharsets.UTF_8);
             var b = new Bridge(p, dir);
             Thread.ofPlatform().daemon().name("sf-bridge").start(b::loop);
             return b;
@@ -145,13 +147,27 @@ final class Bridge {
         }
     }
 
+    static String kind(GameHost p) { return p instanceof HeadlessHost ? "sf run" : "IntelliJ"; }
+
     private void loop() {
         Path req = dir.resolve("req");
-        long beat = 0;
+        long beat = 0, gameCheck = 0, marked = -1;
         while (!stopped) {
             try {
                 // alive: the scripts skip a session whose file is older than a minute (an IDE that died keeps its folder)
                 if (System.currentTimeMillis() - beat > 10_000) { Files.writeString(dir.resolve("alive"), String.valueOf(System.currentTimeMillis())); beat = System.currentTimeMillis(); }
+                // game: there while this session's game runs. With an IDE and an sf run both open on one folder, the
+                // scripts go to the one with the game (they went to either before: "no game running" next to a live game)
+                if (System.currentTimeMillis() - gameCheck > 1_000) {
+                    gameCheck = System.currentTimeMillis();
+                    long pid = p.gamePid();
+                    long now = pid > 0 && ProcessHandle.of(pid).isPresent() ? pid : 0;
+                    if (now != marked) {
+                        if (now > 0) Files.writeString(dir.resolve("game"), now + "\n", StandardCharsets.UTF_8);
+                        else Files.deleteIfExists(dir.resolve("game"));
+                        marked = now;
+                    }
+                }
                 try (var s = Files.newDirectoryStream(req, "*.req")) {
                     for (Path f : s) {
                         String id = f.getFileName().toString().replaceFirst("\\.req$", "");
@@ -243,8 +259,27 @@ final class Bridge {
 
     private long livePid() throws Failure {
         long pid = p.gamePid();
-        if (pid <= 0 || ProcessHandle.of(pid).isEmpty()) throw new Failure("no game running (start it with Run client in the IDE)");
+        if (pid <= 0 || ProcessHandle.of(pid).isEmpty())
+            throw new Failure("no game running in this " + kind(p) + " session" + elsewhere()
+                    + (p instanceof HeadlessHost ? "" : " (start it with Run client in the IDE, or sf runclient)"));
         return pid;
+    }
+
+    /** Another live session for this folder whose game runs (the scripts go there first; for the message when not). */
+    private String elsewhere() {
+        try {
+            String mine = Files.readAllLines(dir.resolve("session.txt")).get(0).strip();
+            try (var s = Files.list(ROOT)) {
+                for (Path d : s.toList()) {
+                    if (d.equals(dir) || !Files.exists(d.resolve("game"))) continue;
+                    var lines = Files.readAllLines(d.resolve("session.txt"));
+                    if (!lines.get(0).strip().equalsIgnoreCase(mine)) continue;
+                    return "; the " + (lines.size() > 2 ? lines.get(2).strip() : "other") + " session (pid " + lines.get(1).strip()
+                            + ") for this folder has a game: run sf again (an older sf script may have picked this session)";
+                }
+            }
+        } catch (Exception ignored) { }
+        return "";
     }
 
     private String status() {
@@ -252,10 +287,11 @@ final class Bridge {
         var t = p.selectedTarget();
         long pid = p.gamePid();
         boolean alive = pid > 0 && ProcessHandle.of(pid).isPresent();
+        out.append("session: ").append(kind(p)).append(", pid ").append(ProcessHandle.current().pid()).append('\n');
         out.append("project: ").append(t == null ? "-" : t.where() + " (" + t.profile() + ")").append('\n');
         String world = "";
         try { world = alive ? p.openWorld() : ""; } catch (Exception ignored) { }
-        out.append("game: ").append(alive ? "running, pid " + pid + (world.isEmpty() ? ", no world open" : ", world '" + world + "'") : "not running").append('\n');
+        out.append("game: ").append(alive ? "running, pid " + pid + (world.isEmpty() ? ", no world open" : ", world '" + world + "'") : "not running" + elsewhere()).append('\n');
         out.append("busy: ").append(p.busy() > 0 ? "yes (a swap, reload or restart is running)" : "no").append('\n');
         var h = p.hotswapper();
         if (!h.lastResult.isEmpty()) out.append("last swap: ").append(String.join(" | ", h.lastResult)).append('\n');

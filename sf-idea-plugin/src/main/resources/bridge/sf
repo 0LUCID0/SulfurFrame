@@ -22,7 +22,8 @@ norm() {
 here=$(norm "$(pwd)")
 # the session whose project folder holds this folder (the longest match), among those alive: their IDE or sf run
 # touches "alive" every 10 s, so a folder left by one that died (older than a minute) is skipped
-session=""; best=0; open=""
+# two sessions for the same folder (IntelliJ and sf run): the one whose game runs ("game" file) comes first
+session=""; best=0; bestgame=0; open=""
 for d in "$root"/*/; do
   [ -f "$d/session.txt" ] || continue
   [ -n "$(find "$d/alive" -mmin -1 2>/dev/null)" ] || continue
@@ -30,7 +31,10 @@ for d in "$root"/*/; do
   open="$open
   $projraw"
   proj=$(norm "$projraw")
-  case "$here" in "$proj"*) if [ ${#proj} -gt $best ]; then session="$d"; best=${#proj}; fi ;; esac
+  game=0; [ -f "$d/game" ] && game=1
+  case "$here" in "$proj"*)
+    if [ ${#proj} -gt $best ] || { [ ${#proj} -eq $best ] && [ $game = 1 ] && [ $bestgame = 0 ]; }; then session="$d"; best=${#proj}; bestgame=$game; fi ;;
+  esac
 done
 if [ -z "$session" ] && [ "$1" = "feedback" ]; then   # no IDE: the report is still kept, without the game's state
   shift

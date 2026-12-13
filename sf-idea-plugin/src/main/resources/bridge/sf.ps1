@@ -22,12 +22,16 @@ $here = Get-NormPath (Get-Location).ProviderPath
 $sessions = @(Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | Where-Object {
     (Test-Path (Join-Path $_.FullName 'session.txt')) -and (Test-Path (Join-Path $_.FullName 'alive')) -and
     ((Get-Date) - (Get-Item (Join-Path $_.FullName 'alive')).LastWriteTime).TotalSeconds -lt 60 })
-$session = $null; $best = 0; $open = @()
+# two sessions for the same folder (IntelliJ and sf run): the one whose game runs ("game" file) comes first
+$session = $null; $best = 0; $bestGame = $false; $open = @()
 foreach ($d in $sessions) {
     $raw = [IO.File]::ReadAllLines((Join-Path $d.FullName 'session.txt'), $utf8)[0]
     $open += $raw
     $proj = Get-NormPath $raw
-    if ($here.StartsWith($proj) -and $proj.Length -gt $best) { $session = $d.FullName; $best = $proj.Length }
+    $game = Test-Path (Join-Path $d.FullName 'game')
+    if ($here.StartsWith($proj) -and ($proj.Length -gt $best -or ($proj.Length -eq $best -and $game -and -not $bestGame))) {
+        $session = $d.FullName; $best = $proj.Length; $bestGame = $game
+    }
 }
 if (-not $session -and $args.Count -gt 0 -and $args[0] -eq 'feedback') {   # no IDE: the report is still kept, without the game's state
     $dir = Join-Path (Join-Path $sfHome 'feedback') 'inbox'

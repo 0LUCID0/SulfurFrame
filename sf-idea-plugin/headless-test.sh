@@ -79,7 +79,10 @@ host=$!
 up=1; for i in $(seq 1 120); do grep -q "fast compile ready\|javac warmed up" "$log" && { up=0; break; }; grep -q "the game ended" "$log" && break; sleep 5; done
 check "sf run -> game up, world created, ready to swap" $up "$(grep -c 'world .SFHeadless. created' "$log") world created, $(grep -m1 'game window' "$log" | cut -c1-90)"
 sleep 10   # the world finishes loading
-out=$(sh "$sfbin" status); check "sf status -> running in the world" $([ $? = 0 ] && echo "$out" | grep -q "world 'SFHeadless'" && echo 0 || echo 1) "$(echo "$out" | sed -n 2p)"
+out=$(sh "$sfbin" status); check "sf status -> running in the world" $([ $? = 0 ] && echo "$out" | grep -q "world 'SFHeadless'" && echo 0 || echo 1) "$(echo "$out" | grep "^game:")"
+# with an IDE open on the same folder too, the scripts must come here: this session marks that its game runs
+sess=$(for f in "${SULFURFRAME_HOME:-$HOME/.sulfurframe}"/bridge/*/session.txt; do [ -f "$f" ] && head -n 1 "$f" | grep -qi "$(basename "$copy")" && sed -n 3p "$f" | grep -q "^sf run" && echo "$f"; done | head -1)
+check "sf status names the session; the sf run session marks its running game (the scripts prefer it)" $(echo "$out" | grep -q "^session: sf run" && [ -n "$sess" ] && [ -f "$(dirname "$sess")/game" ] && echo 0 || echo 1) "$(echo "$out" | head -1) / $sess"
 # class rescue: the class file goes away (as when a Gradle build clears the output), the game needs it, it comes back
 cls=build/classes/java/main/dev/sulfurframe/showcase/SfRescueProbe.class
 if [ -f "$cls" ]; then
@@ -174,12 +177,12 @@ out=$(sh "$sfbin" restart); rc=$?
 st=$(sh "$sfbin" status)
 check "sf restart from an agent -> asked in the game's chat; Later: exit 1, it waits (sf status lists it)" \
   $([ $rc = 1 ] && grep -q "asked in chat: Restart the game" "$gamelog" && echo "$st" | grep -q "waiting for the player: Restart the game" && echo 0 || echo 1) "$rc $(echo "$out" | head -1) / $(echo "$st" | grep waiting)"
-oldpid=$(echo "$st" | grep -o "pid [0-9]*" | head -1)
+oldpid=$(echo "$st" | grep "^game:" | grep -o "pid [0-9]*" | head -1)
 answer now "Waiting: Restart the game"
 back=1; for i in $(seq 1 120); do
   sleep 2
   s=$(sh "$sfbin" status 2>/dev/null)
-  newpid=$(echo "$s" | grep -o "pid [0-9]*" | head -1)
+  newpid=$(echo "$s" | grep "^game:" | grep -o "pid [0-9]*" | head -1)
   [ -n "$newpid" ] && [ "$newpid" != "$oldpid" ] && echo "$s" | grep -q "world 'SFHeadless'" && ! echo "$s" | grep -q "waiting for the player" && grep -q "started the game without Gradle" "$log" && { back=0; break; }
 done
 check "Do it now on the waiting line -> restarted back into the same world, no Gradle" $back "$(sh "$sfbin" status 2>/dev/null | head -3)"
