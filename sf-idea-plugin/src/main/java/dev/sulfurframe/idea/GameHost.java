@@ -37,6 +37,12 @@ interface GameHost {
     /** The disruption rules: asks the player before a step that breaks into what they are doing. */
     Disruption disruption();
 
+    /** The game is an agent's own ({@code sf run} started by it), not one a person plays in: `sf click`, `sf restart` and `sf quit` do not ask there. */
+    default boolean startedByAgent() { return false; }
+
+    /** Write the open world out and copy it to a snapshot, the newest 3 with this label kept. Null: no world open, or it failed (logged). Blocking. */
+    Path snapshot(String label);
+
     /**
      * Start the game when none runs, as Run client does (through Gradle, so a build change is built), into the save
      * folder {@code world} when not empty. Returns at once; throws Failure when it cannot start. Only the IDE: sf run

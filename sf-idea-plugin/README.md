@@ -1,6 +1,6 @@
 🌐 **English** · [한국어](README.ko.md)
 
-> Translated from the Korean original ([README.ko.md](README.ko.md)), which is the source of truth: if the two differ, the Korean one is right. Last synced: 2026-11-21.
+> Translated from the Korean original ([README.ko.md](README.ko.md)), which is the source of truth: if the two differ, the Korean one is right. Last synced: 2026-12-24.
 
 # SulfurFrame IntelliJ plugin (PoC)
 
@@ -847,7 +847,9 @@ User-facing list: the root README. How it works:
 - **`sf cmd`** goes through the agent's server command (`cmd=`); the server answers a bad line with an error message, not
   a failure, so "Unknown or incomplete command" / `<--[HERE]` give exit code 1. **`sf shot`** (`GameShot.java` in the
   agent): Minecraft's own screenshot code reads the main framebuffer on the render thread, so a covered or embedded
-  window is fine.
+  window is fine. **`sf click`** (`GameClick.java`) calls the game's own mouse button handler on the game thread with the
+  position swapped in, so Fabric's screen mouse events and mixins there see it and the real pointer stays; the release
+  follows 80 ms later and the handler's own position 80 ms after that (put back at once, a Dear ImGui screen saw a drag). Code that asks GLFW for the button state does not see it.
 - **`sf test`** runs the self-test flows (`AutoTest.runOnRunningGame`) on the game that is running, only in a copy of
   the demo mod; flows that register something new pass once per game ("first run per game" in `sf test list`).
 - **`sf run`** (`HeadlessHost.java`): the same launch as the IDE (`GameLauncher`, JetBrains Runtime, the agent, Mixin's

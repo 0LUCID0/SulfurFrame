@@ -1,6 +1,6 @@
 🌐 [English](README.md) · **한국어**
 
-> 영어 원문([README.md](README.md))의 번역입니다. 원문(SSOT)은 영어판이라, 둘이 다르면 영어판이 맞습니다. 마지막 동기화: 2026-11-21.
+> 영어 원문([README.md](README.md))의 번역입니다. 원문(SSOT)은 영어판이라, 둘이 다르면 영어판이 맞습니다. 마지막 동기화: 2026-12-24.
 
 # SulfurFrame
 
@@ -166,8 +166,9 @@ SulfurFrame이 `~/.sulfurframe/bin`에 작은 `sf` 명령을 둡니다(POSIX 셸
 | `sf swap` | 지금 컴파일하고 스왑 |
 | `sf cmd <명령어>` | 열린 월드에서 명령어 실행, 게임이 한 말 출력(게임이 거부하면 종료 코드 1) |
 | `sf look`, `sf stats`, `sf shot` | 조준점 대상, fps와 메모리, 스크린샷(PNG 경로) |
+| `sf click <x> <y>` | 열린 화면에서 왼쪽 클릭, 좌표는 `sf shot` 이미지의 픽셀(Fabric 1.21.1). 직접 플레이 중인 게임이면 한 번 물음 |
 | `sf log [n] [글자]` | 게임 로그의 마지막 줄 |
-| `sf restart`, `sf quit` | 같은 월드로 재시작(필요 없으면 Gradle 없이), 저장하고 종료. 에이전트의 재시작·종료는 먼저 게임 채팅과 IntelliJ에서 물음, Later를 고르면 대기 |
+| `sf restart`, `sf quit` | 같은 월드로 재시작(필요 없으면 Gradle 없이), 저장하고 종료. 직접 플레이하는 게임이면 에이전트의 재시작·종료는 먼저 게임 채팅과 IntelliJ에서 물음, Later를 고르면 대기 |
 | `sf runclient [--last-world \| --world W]` | 게임이 꺼져 있을 때 Run client처럼(Gradle 먼저) 시작, 마지막에 플레이한 월드나 W로 바로 들어감. 게임을 멈춰야 하는 변경에: `sf quit`, 변경, `sf runclient --last-world` |
 | `sf test [이름]` | 실행 중인 게임에 SulfurFrame 자체 런타임 테스트(데모 모드에서만) |
 | `sf run [--world W \| --last-world]` | **IntelliJ 없이**: 터미널에서 게임을 띄우고, 저장한 변경을 스왑하고, 위 명령에 답함 |

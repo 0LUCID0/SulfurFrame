@@ -1,6 +1,6 @@
 🌐 [English](README.md) · **한국어**
 
-> 이 문서가 원문(SSOT)입니다. 고칠 때는 여기를 먼저 고치고 영어판([README.md](README.md))에 반영합니다. 마지막 동기화: 2026-11-21.
+> 이 문서가 원문(SSOT)입니다. 고칠 때는 여기를 먼저 고치고 영어판([README.md](README.md))에 반영합니다. 마지막 동기화: 2026-12-24.
 
 # SulfurFrame IntelliJ 플러그인 (PoC)
 
@@ -228,8 +228,8 @@ SulfurFrame 루프로 고치면서 찾은 문제입니다. 오버레이 작업�
     `register()`에서 JDK의 키를, `take()`에서는 그걸 감싼 키를 돌려줘서 키로 폴더를 찾는 표가 늘 비었습니다. 이제 표에
     없으면 키의 `watchable()`에서 폴더를 얻습니다(2026.2부터는 같은 키라 원래 경로로 찾음).
 - **빌드 도구:** Fabric Loom 1.19는 Gradle을 Java 25로 돌려야 합니다(게임은 Java 21). 프로젝트가
-  `gradle/gradle-daemon-jvm.properties`(`toolchainVersion=25`)로 Gradle JVM을 정하면 플러그인이 JAVA_HOME을 건드리지
-  않습니다. 테스트 사본도 Gradle 9.9.1 / Loom 1.19.4로 올려서 돌립니다.
+  `gradle/gradle-daemon-jvm.properties`(`toolchainVersion=25`)로 Gradle JVM을 정하면 플러그인이 데몬 JVM은 Gradle에
+  맡깁니다(0.2.0부터 `JAVA_HOME`이 더 오래된 버전이면 `gradlew` 자체에는 Java 17 이상 JDK를 넘겨줍니다). 테스트 사본도 Gradle 9.9.1 / Loom 1.19.4로 올려서 돌립니다.
 
 결과 (IntelliJ IDEA 2026.2.3, 바닐라 1.21.1):
 ```
@@ -516,10 +516,12 @@ Fabric 1.21.1에서, JVM이 막는 경우만 빼고 시작 코드의 변경도 �
 - JDK나 Minecraft 타입을 부모·인터페이스로 더하거나 빼기: JDK 인터페이스(`Supplier`)를 더하자 JBR이 Minecraft의 무관한
   `Supplier` 필드를 null로 만들고 게임이 죽었습니다. 그래서 그 클래스는 보내지 않습니다. 부모를 `Object`로 되돌리는 것은 JBR이
   거부합니다.
-- enum 상수 삭제, Mixin 삭제나 `*mixins.json`의 다른 설정 변경, 게임 시작 때부터 있던 액세스 와이드너 항목 삭제,
-  `accesstransformer.cfg`. 이것들이 재시작으로 남는 이유: 지운 enum 상수는 실행 중인 게임의 객체, 저장된 데이터, `ordinal()`로
-  찾는 표가 여전히 가리키고 다른 상수의 번호가 밀립니다. Mixin을 빼려면 대상 클래스를 원래 바이트에서 다시 변환해야 하는데,
-  그러면 Fabric의 Mixin이 이름을 바꿔 둔 필드의 값이 사라지고(위의 안전장치), Mixin이 바꿔 둔 객체 상태는 그대로 남습니다.
+- enum 상수 삭제, `*mixins.json`에서 Mixin 추가·삭제가 아닌 변경(패키지, 인젝터 설정), 다른 코드가 인터페이스를 아직 쓰는
+  Mixin의 삭제(accessor나 invoker, Mixin이 구현한 인터페이스: 그 타입으로 캐스팅하는 코드가 실패), Fabric의 Mixin이 필드
+  이름을 바꿔 둔 대상에서의 Mixin 삭제(위의 안전장치), 게임 시작 때부터 있던 액세스 와이드너 항목 삭제,
+  `accesstransformer.cfg`. 지운 enum 상수는 실행 중인 게임의 객체, 저장된 데이터, `ordinal()`로 찾는 표가 여전히 가리키고 다른
+  상수의 번호가 밀립니다. 그 밖의 Mixin 삭제는 실행 중에 적용됩니다. 대상 클래스를 남은 Mixin만으로 원래 바이트에서 다시
+  변환하고, Mixin이 이미 바꿔 둔 객체 상태는 그대로 남습니다.
 - `onInitialize` 안에서 등록 말고 다른 일(스레드 시작, 파일 쓰기)은 한 번 더 일어납니다. 한 번만 하도록 써 두는 게 안전합니다.
 - 등록한 항목 삭제: 재시작까지 레지스트리에 남습니다. Minecraft 레지스트리에는 삭제가 없습니다. 숫자 id가 밀리고(청크와
   네트워크 패킷에 들어감), 월드의 블록, 아이템 스택, 태그가 여전히 그 항목을 가리킵니다. 월드 생성 코드 변경은 새로 만들어지는 청크에만 적용됩니다.
@@ -639,6 +641,9 @@ PASS restart -> back in the same world          [world 'SFWorld']
 - **`sf cmd`**는 에이전트의 서버 명령(`cmd=`)으로 갑니다. 서버는 잘못된 줄에도 실패가 아니라 오류 메시지로 답하므로
   "Unknown or incomplete command" / `<--[HERE]`이면 종료 코드 1입니다. **`sf shot`**(에이전트의 `GameShot.java`):
   Minecraft의 스크린샷 코드가 렌더 스레드에서 메인 프레임버퍼를 읽으므로, 가려지거나 임베드된 창이어도 됩니다.
+  **`sf click`**(`GameClick.java`): 게임 스레드에서 게임의 마우스 버튼 처리 메서드를 부르고, 누를 때부터 뗀 뒤 80 ms까지 좌표를 바꿔 둡니다(바로 되돌리면 Dear ImGui 화면이 드래그로 봅니다).
+  그래서 Fabric의 화면 마우스 이벤트와 그곳의 믹스인도 클릭을 받고, 실제 포인터는 움직이지 않습니다. 뗌은 80 ms 뒤에
+  갑니다. GLFW에 버튼 상태를 직접 묻는 코드에는 보이지 않습니다.
 - **`sf test`**는 자가 테스트 흐름(`AutoTest.runOnRunningGame`)을 실행 중인 게임에 돌립니다. 데모 모드 복사본에서만
   됩니다. 새로 등록하는 흐름은 게임마다 처음 한 번만 통과합니다(`sf test list`의 "first run per game").
 - **`sf run`** (`HeadlessHost.java`): IDE와 같은 실행(`GameLauncher`, JetBrains Runtime, 에이전트, Mixin 에이전트,

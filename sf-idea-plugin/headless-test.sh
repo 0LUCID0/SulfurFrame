@@ -73,6 +73,52 @@ done
 mixjson=src/main/resources/showcase.mixins.json
 sed -i 's/"SkyMixin"\]/"SkyMixin", "SfMixinA", "SfMixinB"]/' "$mixjson"
 grep -q "SfMixinB" "$mixjson" || echo "FAIL showcase.mixins.json changed shape"
+# sf click: a screen that opens when run/sf-click.flag appears, its button in the middle; the button and Fabric's mouse
+# events (which sit in the game's mouse handler, before Screen.mouseClicked) write to the game log
+cat > "$pkg/client/SfClickProbe.java" <<'EOF'
+package dev.sulfurframe.showcase.client;
+
+import dev.sulfurframe.showcase.Showcase;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.text.Text;
+
+import java.io.File;
+
+final class SfClickProbe extends Screen {
+    private static int downX = -1, downY = -1;   // where the button went down, -1 while it is up
+
+    private SfClickProbe() { super(Text.literal("sf click")); }
+
+    /** The pointer the screen is drawn with must stay where the button went down, or it is a drag (Dear ImGui screens). */
+    @Override public void render(net.minecraft.client.gui.DrawContext context, int mouseX, int mouseY, float delta) {
+        super.render(context, mouseX, mouseY, delta);
+        if (downX >= 0) Showcase.LOGGER.info("[SF-CLICK] held " + (Math.abs(mouseX - downX) <= 1 && Math.abs(mouseY - downY) <= 1 ? "still" : "moved"));
+    }
+
+    static void start() {
+        File flag = new File("sf-click.flag");
+        ClientTickEvents.END_CLIENT_TICK.register(client -> { if (client.player != null && flag.exists() && flag.delete()) client.setScreen(new SfClickProbe()); });
+        ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+            if (!(screen instanceof SfClickProbe)) return;
+            ScreenMouseEvents.beforeMouseClick(screen).register((s, x, y, button) -> { downX = (int) x; downY = (int) y; Showcase.LOGGER.info("[SF-CLICK] fabric press " + button); });
+            ScreenMouseEvents.beforeMouseRelease(screen).register((s, x, y, button) -> { downX = -1; Showcase.LOGGER.info("[SF-CLICK] fabric release " + button); });
+        });
+    }
+
+    @Override protected void init() {
+        addDrawableChild(ButtonWidget.builder(Text.literal("SF Press"), b -> Showcase.LOGGER.info("[SF-CLICK] pressed"))
+                .dimensions(width / 2 - 50, height / 2 - 10, 100, 20).build());
+    }
+
+    @Override public boolean shouldPause() { return false; }
+}
+EOF
+sed -i 's/    public void onInitializeClient() {/    public void onInitializeClient() {\n        SfClickProbe.start();/' "$pkg/client/ShowcaseClient.java"
+grep -q "SfClickProbe.start" "$pkg/client/ShowcaseClient.java" || echo "FAIL ShowcaseClient changed shape"
 log="$copy/../sf-headless-host.log"
 sh "$sfbin" run --world SFHeadless > "$log" 2>&1 &
 host=$!
@@ -98,6 +144,19 @@ out=$(sh "$sfbin" cmd time set noon); check "sf cmd -> what the server said" $([
 out=$(sh "$sfbin" cmd notacommand); code=$?; check "sf cmd refused by the game -> exit 1 with its message" $([ $code = 1 ] && [ -n "$out" ] && echo 0 || echo 1) "$code $out"
 out=$(sh "$sfbin" shot); png=$(echo "$out" | tail -1 | tr -d '\r')
 check "sf shot -> a PNG" $([ -s "$(echo "$png" | sed 's#\\#/#g')" ] && echo 0 || echo 1) "$png"
+touch run/sf-click.flag; sleep 3
+png=$(sh "$sfbin" shot | tail -1 | tr -d '\r' | sed 's#\\#/#g')
+size=$(od -An -tu1 -j16 -N8 "$png" | awk '{print $1*16777216+$2*65536+$3*256+$4, $5*16777216+$6*65536+$7*256+$8}')   # PNG header: width, height
+w=${size% *}; h=${size#* }
+beside=$(sh "$sfbin" click 3 3); brc=$?; sleep 1; early=$(grep -c "SF-CLICK\] pressed" run/logs/latest.log)
+out=$(sh "$sfbin" click $((w / 2)) $((h / 2))); rc=$?; sleep 1
+check "sf click beside a button -> clicked, says there is no widget, the button is not pressed" \
+  $([ $brc = 0 ] && echo "$beside" | grep -q "on no widget" && [ "$early" = 0 ] && echo 0 || echo 1) "$brc $beside"
+check "sf click on a button -> pressed once, press and release seen by Fabric's mouse events" \
+  $([ $rc = 0 ] && echo "$out" | grep -q "SF Press" && [ "$(grep -c "SF-CLICK\] pressed" run/logs/latest.log)" = 1 ] \
+    && [ "$(grep -c "SF-CLICK\] fabric press 0" run/logs/latest.log)" = 2 ] && [ "$(grep -c "SF-CLICK\] fabric release 0" run/logs/latest.log)" = 2 ] && echo 0 || echo 1) "$rc $out (picture ${w}x$h)"
+check "sf click -> the pointer stays there while the button is down" \
+  $(grep -q "SF-CLICK\] held still" run/logs/latest.log && ! grep -q "SF-CLICK\] held moved" run/logs/latest.log && echo 0 || echo 1) "$(grep -c "SF-CLICK\] held" run/logs/latest.log) frames"
 probe=src/main/java/dev/sulfurframe/showcase/SfHotswapProbe.java
 cp "$probe" "$probe.orig"
 sed -i 's/return "v1";/return "vHL";/' "$probe"
@@ -159,40 +218,26 @@ if [ -n "${SF_SOAK:-}" ] && [ "${SF_SOAK:-0}" -gt 0 ]; then
     "metaspace +$(( (em - bm) / 1024 )) MB, heap +$(( (eh - bh) / 1024 )) MB, $failed not redefined, last probe line: $last, ${secs}s"
 fi
 mv "$probe.orig" "$probe"; sh "$sfbin" wait >/dev/null
-# the disruption rules: an agent's restart or quit is the player's to allow. answer <key> <question start> answers the
-# next matching question within a minute, as the player would (the answer file the chat click or IDE writes)
-asks="${TEMP:-/tmp}/sulfurframe"
-answer() {
-  ( for i in $(seq 1 300); do
-      for f in "$asks"/ask-*.txt; do
-        [ -f "$f" ] || continue
-        case "$(sed -n 2p "$f")" in "$2"*) sleep 1; printf '%s\n' "$1" > "$f.answer"; exit 0 ;; esac
-      done
-      sleep 0.2
-    done ) &
-}
+# the disruption rules: this game is the agent's own (sf run without a person at a terminal), so its restart and quit are
+# not asked about. Asking, Later and Do it now are checked in the IDE self-test (sandbox B)
 gamelog="$copy/run/logs/latest.log"
-answer later "Restart the game"
-out=$(sh "$sfbin" restart); rc=$?
-st=$(sh "$sfbin" status)
-check "sf restart from an agent -> asked in the game's chat; Later: exit 1, it waits (sf status lists it)" \
-  $([ $rc = 1 ] && grep -q "asked in chat: Restart the game" "$gamelog" && echo "$st" | grep -q "waiting for the player: Restart the game" && echo 0 || echo 1) "$rc $(echo "$out" | head -1) / $(echo "$st" | grep waiting)"
-oldpid=$(echo "$st" | grep "^game:" | grep -o "pid [0-9]*" | head -1)
-answer now "Waiting: Restart the game"
+oldpid=$(sh "$sfbin" status | grep "^game:" | grep -o "pid [0-9]*" | head -1)
+t0=$(date +%s); out=$(sh "$sfbin" restart); rc=$?
+check "sf restart in the agent's own game -> goes ahead without asking" \
+  $([ $rc = 0 ] && ! grep -q "asked in chat: Restart the game" "$gamelog" "$log" && echo 0 || echo 1) "$rc $(echo "$out" | head -1), $(( $(date +%s) - t0 ))s"
 back=1; for i in $(seq 1 120); do
   sleep 2
   s=$(sh "$sfbin" status 2>/dev/null)
   newpid=$(echo "$s" | grep "^game:" | grep -o "pid [0-9]*" | head -1)
   [ -n "$newpid" ] && [ "$newpid" != "$oldpid" ] && echo "$s" | grep -q "world 'SFHeadless'" && ! echo "$s" | grep -q "waiting for the player" && grep -q "started the game without Gradle" "$log" && { back=0; break; }
 done
-check "Do it now on the waiting line -> restarted back into the same world, no Gradle" $back "$(sh "$sfbin" status 2>/dev/null | head -3)"
+check "sf restart -> restarted back into the same world, no Gradle" $back "$(sh "$sfbin" status 2>/dev/null | head -3)"
 sleep 5
 there=$(sh "$sfbin" cmd execute as @p at @s if block "~2" "~" "~2" showcase:sf_hot_block); trc=$?
 check "the block registered while the game ran -> still in the world after it was saved and opened again" $([ $trc = 0 ] && echo 0 || echo 1) "$trc $there"
-answer now "Save and quit the game"
 out=$(sh "$sfbin" quit); rc=$?
 gone=1; for i in $(seq 1 30); do kill -0 $host 2>/dev/null || { gone=0; break; }; sleep 1; done
-check "sf quit -> the game saves and quits, sf run ends" $([ $rc = 0 ] && [ $gone = 0 ] && echo 0 || echo 1) "$out"
+check "sf quit in the agent's own game -> not asked, the game saves and quits, sf run ends" $([ $rc = 0 ] && [ $gone = 0 ] && ! grep -q "asked in chat: Save and quit" "$gamelog" && echo 0 || echo 1) "$out"
 [ $gone = 0 ] || kill $host 2>/dev/null
 echo "failures: $fails"
 [ $fails = 0 ]

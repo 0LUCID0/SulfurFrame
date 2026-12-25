@@ -823,6 +823,8 @@ final class AutoTest {
         Path png = shot.code == 0 ? Path.of(shot.out.strip()) : null;
         check("sf shot -> a PNG of the game", png != null && Files.exists(png) && Files.size(png) > 1000
                 && java.util.Arrays.equals(java.util.Arrays.copyOf(Files.readAllBytes(png), 4), new byte[]{(byte) 0x89, 'P', 'N', 'G'}), shot.code + " " + shot.out);
+        var noPoint = sf(dir, "click", "here");
+        check("sf click without a point -> exit 1, how to use it", noPoint.code == 1 && noPoint.out.startsWith("usage: sf click"), noPoint.code + " " + noPoint.out);
         var log = sf(dir, "log", "3");
         check("sf log 3 -> the game log's last 3 lines", log.code == 0 && log.out.lines().count() == 3, log.out);
         var fb = sf(dir, "feedback", "self-test: the bridge flow checks feedback");

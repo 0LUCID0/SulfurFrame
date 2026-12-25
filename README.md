@@ -169,8 +169,9 @@ Windows). Run it from the project folder.
 | `sf swap` | compile and swap now |
 | `sf cmd <command>` | a command in the open world, with what it said (exit code 1 when the game refused it) |
 | `sf look`, `sf stats`, `sf shot` | what the crosshair is on, fps and memory, a screenshot (PNG path) |
+| `sf click <x> <y>` | a left click in the open screen, at a pixel of the `sf shot` picture (Fabric 1.21.1). In a game you play in, you are asked once |
 | `sf log [n] [text]` | the game log's last lines |
-| `sf restart`, `sf quit` | restart into the same world (no Gradle when nothing needs it), save and quit. An agent's restart or quit is asked in the game's chat and IntelliJ first; Later keeps it waiting |
+| `sf restart`, `sf quit` | restart into the same world (no Gradle when nothing needs it), save and quit. In a game you play in, an agent's restart or quit is asked in the game's chat and IntelliJ first; Later keeps it waiting |
 | `sf runclient [--last-world \| --world W]` | start the game when none runs, as Run client does (Gradle first), into the world played last or W: for a change that needs the game stopped (`sf quit`, change, `sf runclient --last-world`) |
 | `sf test [names]` | SulfurFrame's own runtime tests on the running game (its demo mod only) |
 | `sf run [--world W \| --last-world]` | **without IntelliJ**: starts the game in the terminal, swaps saved changes, answers the commands above |

@@ -65,6 +65,33 @@ final class Disruption {
         return false;
     }
 
+    enum SessionAnswer { ALLOWED, JUST_ALLOWED, NOT_ALLOWED }
+
+    private final Object sessionAsk = new Object();   // two clicks at once: one question
+
+    /**
+     * For small steps that come in rows (`sf click`): asked once, a yes holds until the game ends. Nothing is put off,
+     * since the screen may be another one by the time the player says yes. JUST_ALLOWED: the player answered now, and
+     * going to the chat closed the screen the step was meant for.
+     */
+    SessionAnswer requestSession(String kind, String what) {
+        synchronized (sessionAsk) {
+            long game = host.gamePid();
+            synchronized (this) { if (game != allowedFor) { allowedThisGame.clear(); allowedFor = game; } }
+            if (allowedThisGame.contains(kind)) return SessionAnswer.ALLOWED;
+            String answer = ask(Long.toString(System.nanoTime(), 36), what + " (asked by the coding agent).", List.of(
+                    new Choice("session", "Allow", "Allow it until the game ends"),
+                    new Choice("later", "Not now", "Do not do it; the agent may ask again")), askTimeoutMs());
+            if (!"session".equals(answer) || host.gamePid() != game) {
+                host.log((answer == null ? "no answer from the player" : "the player did not allow it") + ": " + what);
+                return SessionAnswer.NOT_ALLOWED;
+            }
+            allowedThisGame.add(kind);
+            host.log("the player allowed it until the game ends: " + what);
+            return SessionAnswer.JUST_ALLOWED;
+        }
+    }
+
     /** Waiting steps, oldest first, for sf status. */
     List<String> pendingLines() {
         var out = new ArrayList<String>();

@@ -221,6 +221,8 @@ final class Bridge {
               sf look                what the crosshair is on (block or entity, class, NBT)
               sf stats               fps, tick time, memory
               sf shot                screenshot of the game, prints the PNG's path
+              sf click <x> <y>       left click in the open screen, at a pixel of the sf shot picture; prints the widget
+                                     there and the screen before and after. A game someone plays in: they allow it once
               sf log [n] [text]      last n lines of the game log (default 40), only lines containing text if given
               sf restart             save, quit and start again into the same world (for what a swap cannot apply)
               sf quit                save and quit the game (sf run ends with it)
@@ -247,6 +249,7 @@ final class Bridge {
             case "look" -> look();
             case "stats" -> stats();
             case "shot" -> shot();
+            case "click" -> click(arg);
             case "log" -> gameLog(arg);
             case "restart" -> restart();
             case "quit" -> quit();
@@ -419,6 +422,33 @@ final class Bridge {
         return png.toString();
     }
 
+    /** A click in the open screen. In a game a person plays in it is theirs to allow, once per game (the disruption rules). */
+    private String click(String arg) throws Exception {
+        var m = java.util.regex.Pattern.compile("(\\d{1,5})[\\s,]+(\\d{1,5})").matcher(arg);
+        if (!m.matches()) throw new Failure("usage: sf click <x> <y> (pixels of the sf shot picture)");
+        long pid = livePid();
+        // before asking the player: nothing to click, nothing to ask
+        if (!p.inspect()) throw new Failure("no answer from the game");
+        if ("none".equals(p.lastLook().getOrDefault("screen", "none"))) throw new Failure("no screen is open (sf click works in screens, not in the world)");
+        var d = p.disruption();
+        if (d != null && !p.startedByAgent()) switch (d.requestSession("click", "Click in the open screens")) {
+            case ALLOWED -> { }
+            case JUST_ALLOWED -> {
+                p.snapshot("before-click");
+                throw new Failure("not clicked yet: the player has just allowed clicks until the game ends, and answering may have"
+                        + " closed the screen. Open it again, take a new sf shot, then sf click");
+            }
+            case NOT_ALLOWED -> throw new Failure("the player has not allowed clicks in their game. Nothing waits; tell them why you want to click before you ask again");
+        }
+        Path done = tmp("click-" + pid + "-" + System.nanoTime() + ".txt");
+        Hotswapper.loadAgent(pid, p.agentJar(), "click=" + m.group(1) + ":" + m.group(2) + ",done=" + done);
+        var lines = awaitFile(done, 15);
+        Files.deleteIfExists(done);
+        String first = lines.isEmpty() ? "no answer from the game (it may be busy, or the click froze it)" : lines.get(0).strip();
+        if (!first.equals("done")) throw new Failure(first);
+        return lines.size() > 1 ? lines.get(1) : "clicked";
+    }
+
     private String gameLog(String arg) throws Exception {
         var t = p.selectedTarget();
         if (t == null) throw new Failure("no client selected");
@@ -437,10 +467,10 @@ final class Bridge {
         return String.join("\n", picked.subList(Math.max(0, picked.size() - n), picked.size()));
     }
 
-    /** An agent's restart or quit breaks into the player's game: theirs to allow (the disruption rules). */
+    /** An agent's restart or quit breaks into the player's game: theirs to allow (the disruption rules). Its own game: not asked. */
     private void allowed(String kind, String what, Runnable later) throws Failure {
         var d = p.disruption();
-        if (d != null && !d.request(kind, Disruption.Source.AGENT, what, later))
+        if (d != null && !p.startedByAgent() && !d.request(kind, Disruption.Source.AGENT, what, later))
             throw new Failure("the player has not allowed it yet: " + what + ". It waits (sf status lists it) and happens if they"
                     + " choose \"Do it now\" in the game's chat or the IDE");
     }

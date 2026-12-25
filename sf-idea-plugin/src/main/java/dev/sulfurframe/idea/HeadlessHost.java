@@ -244,6 +244,31 @@ public final class HeadlessHost implements GameHost {
     public Hotswapper hotswapper() { return hotswapper; }
     private final Disruption disruption;
     @Override public Disruption disruption() { return disruption; }
+    /** Asked once, at the start: who typed `sf run`. */
+    private final boolean startedByAgent = !IssueReport.personAtTerminal();
+    @Override public boolean startedByAgent() { return startedByAgent; }
+
+    @Override public Path snapshot(String label) {
+        try {
+            String world = openWorld();
+            if (world.isEmpty()) return null;
+            long p = pid;
+            Path flushed = tmp("flush-" + p + ".txt");
+            Files.deleteIfExists(flushed);
+            Hotswapper.loadAgent(p, agentJar, "save=" + flushed);
+            for (int i = 0; i < 150 && !Files.exists(flushed); i++) Thread.sleep(100);
+            String said = Files.exists(flushed) ? Files.readAllLines(flushed).stream().findFirst().orElse("").strip() : "no answer";
+            if (!said.equals("done")) log("snapshot: world not written out first: " + said + " (copying anyway)");
+            String mc = target.profile().minecraftVersion();
+            Path snap = WorldSnapshots.take(SharedInstance.runDir(target).resolve("saves"), world, mc, label);
+            WorldSnapshots.prune(mc, world, label, 3);
+            log("snapshot of '" + world + "': " + snap);
+            return snap;
+        } catch (Exception e) {
+            log("snapshot failed: " + e);
+            return null;
+        }
+    }
     public Path agentJar() { return agentJar; }
     public int busy() { return busy.get(); }
     public long activity() { return activity.get(); }

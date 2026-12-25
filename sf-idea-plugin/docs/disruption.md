@@ -1,3 +1,7 @@
+🌐 **English** · [한국어](disruption.ko.md)
+
+> Translated from the Korean original ([disruption.ko.md](disruption.ko.md)), which is the source of truth: if the two differ, the Korean one is right. Last synced: 2026-12-24.
+
 # Disruption rules
 
 Rules shared by single player and dedicated servers. The goal: **SulfurFrame does not break into what someone in the
@@ -31,7 +35,7 @@ registry entries are 3, since a client without the new code is disconnected).
   editor, or the [Restart] button of a notification, is not asked again in single player (as before). On a server the
   other players are still asked.
 - **A change made outside the IDE (an agent, git) and an agent's `sf` command are not a yes.** They are always asked
-  about.
+  about. Only `sf click` differs in how often (section 4).
 
 ## 3. How it asks
 
@@ -71,10 +75,23 @@ To players on a server:
 - Commands that break in (`sf restart`, `sf quit`, `sf runclient --world` on a server) become **requests**. They wait for
   the answer (2 minutes by default). Allowed: they run and print the result. Put off or not answered: exit code 1 and
   "the player has not allowed it yet ... It waits".
+- In a game an agent started with `sf run`, `sf restart` and `sf quit` are not asked and go ahead at once (they save
+  first), like a server with nobody online. A game a person started with `sf run` at a terminal is asked about.
 - `sf status` lists what waits ("waiting for the player: ...").
 - An agent cannot answer for the player. There is no `--now` way around it.
 - Level 2 caused by a change outside the IDE (reopening the world) goes the same way. Code swaps (level 0) still go in
   meanwhile.
+- **`sf click` (goal 4 of the [roadmap](roadmap.md)):** it can change the screen the player is looking at, so it
+  counts as level 2, but not every click is asked about.
+  - A game an agent started with `sf run`: not asked. A game a person started with `sf run` at a terminal follows the
+    next rule.
+  - A game someone is playing: asked once, at the first click. A yes holds until the game is closed. The world snapshot
+    is also taken only this once.
+  - Put off or not answered: exit code 1, and it does not go into the pending list, since a later click could land on a
+    different screen.
+  - Answering in the chat closes the screen that was open. So the first allowed click does not press anything and returns
+    "allowed; open the screen again and start with `sf shot`".
+  - On a server too, only the player of that client is asked.
 
 ## 5. Pending list
 
@@ -131,6 +148,10 @@ answers through the agent, the way a click does.
 - Checked: sandbox B (Later through a real chat click, the waiting row in the tool window and in `sf status`, Do it
   now, an allowed `sf quit`), headless D (`sf restart` put off: exit 1, then Do it now: restarted; `sf quit`), every
   fixture.
+- Added 2026-12-24: `sf click` asked once per session; `sf restart`/`sf quit` not asked in a game the agent started. Headless
+  D's Later check became "restarts and quits at once, not asked"; sandbox B still covers Later. Checked in
+  a real mod: the restart and quit of a game the agent started save and go ahead without asking. The headless
+  test passes too (21 checks).
 - Not yet: servers (0.4.0).
 
 ## 10. Decided
@@ -138,8 +159,14 @@ answers through the agent, the way a click does.
 - On a server, **everyone online** must agree. It does not go ahead on "no objection within N seconds"; no answer
   means it waits. (2026-12-01)
 - In the game it asks with **chat buttons**, single player included. No single-key answers. (2026-12-01)
+- `sf click` does not ask in a game an agent started with `sf run`, and asks **once per session** in a game someone is
+  playing. (2026-12-23)
+- `sf restart` and `sf quit` do not ask in a game an agent started with `sf run` either: with nobody there to answer, the
+  agent's work waited 2 minutes and stopped. (2026-12-24)
 
 ## 11. Open
 
+- Whether a change of world data on disk should reopen the world without asking in a game an agent started with `sf run`.
+  It asks for now.
 - The name shown in server chat. Draft: the Minecraft name of that IDE user's client when it is online, else
   "SulfurFrame" (git and OS names may be real names, so they are not used).

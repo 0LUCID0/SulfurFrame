@@ -3,7 +3,7 @@ name: sulfurframe
 description: >-
   Check code and resource changes in the running Minecraft dev client without restarting it, through SulfurFrame's
   `sf` command: hotswap after an edit (`sf wait`), run commands in the world (`sf cmd`), read the game log (`sf log`),
-  take a screenshot (`sf shot`), restart into the same world (`sf restart`), or start the client without IntelliJ
+  take a screenshot (`sf shot`), click in a screen (`sf click`), restart into the same world (`sf restart`), or start the client without IntelliJ
   (`sf run`). Use whenever a change to a Fabric mod should be seen working in the game, and report SulfurFrame problems
   with `sf feedback`.
 ---
@@ -53,9 +53,19 @@ Exit code 3 means nobody answered, and the message says why: there is no session
    - `sf cmd <command>` (no leading `/`), e.g. `sf cmd give @p <modid>:<item>` or
      `sf cmd execute as @p at @s run setblock ~1 ~ ~ <block>`. Exit code 1 means the game refused it; the message says why.
    - `sf shot`: prints a PNG path. Open it to see the screen; it works while the window is covered.
+   - `sf click <x> <y>`: a left click in the open screen (GUI), at a pixel of the `sf shot` picture. Prints the widget
+     there and the screen before and after ("on no widget": you may have missed). Take a new `sf shot` to see the result.
    - `sf look`: the block or entity under the crosshair (class, state, NBT).
    - `sf stats`: fps, tick time, memory.
 4. Repeat. If a save was not picked up, `sf swap` forces a compile and swap now.
+
+Clicking (`sf click`):
+- It works in open screens only, not in the world, and does not move the real pointer. It does not open a screen: use the
+  mod's command for that (`sf cmd`) if it has one, or ask the user.
+- In a game you started with `sf run` it clicks at once. In a game the user plays in, they are asked at the first click;
+  a yes holds until the game ends. That first call returns exit code 1 ("not clicked yet"): the screen may have closed,
+  so open it again, take a new `sf shot`, then click. "has not allowed": do not ask again without telling the user why.
+- Do not click what the user did not ask for: deleting a world, quitting, joining a server, opening links.
 
 Notes on reading the result:
 - **Several files:** for a change spread over several files, save them all, then run `sf wait` once. A save in between may
@@ -92,8 +102,8 @@ When the game has to be stopped before the change (a Gradle build of the mod, a 
 when the build changed, back into the world played last, and waits until the game is up. `sf restart` needs a running
 game; `sf runclient` needs one that is not running.
 
-`sf restart` and `sf quit` break into the player's game, so SulfurFrame asks them first, in the game's chat and in
-IntelliJ, and the command waits for the answer (up to 2 minutes). Exit code 1 with "the player has not allowed it yet"
+In a game you started with `sf run`, `sf restart` and `sf quit` go ahead at once. In a game the user plays in they break
+into it, so SulfurFrame asks them first, in the game's chat and in IntelliJ, and the command waits for the answer (up to 2 minutes). Exit code 1 with "the player has not allowed it yet"
 means they chose Later or did not answer: the step waits (`sf status` shows "waiting for the player: ...") and happens
 when they say so. Do not repeat the command to push it; tell the user what is waiting and why. A change of world data
 made on disk (worldgen, dimensions, damage types...) is asked about the same way before the world is reopened; your

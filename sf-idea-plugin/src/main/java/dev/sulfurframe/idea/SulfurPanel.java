@@ -482,7 +482,7 @@ final class SulfurPanel extends JPanel implements GameHost {
     static final String INIT_SNAPSHOT = "before-init";
 
     /** Flush the open world on the integrated server, then copy it to a snapshot (null label: by hand). Blocking. */
-    Path snapshot(String label) {
+    public Path snapshot(String label) {
         var t = selectedTarget();
         try {
             String world = openWorld();

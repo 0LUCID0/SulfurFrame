@@ -1,6 +1,6 @@
 🌐 **English** · [한국어](roadmap.ko.md)
 
-> Translated from the Korean original ([roadmap.ko.md](roadmap.ko.md)), which is the source of truth: if the two differ, the Korean one is right. Last synced: 2026-11-21.
+> Translated from the Korean original ([roadmap.ko.md](roadmap.ko.md)), which is the source of truth: if the two differ, the Korean one is right. Last synced: 2026-12-24.
 
 # SulfurFrame goals (not promises)
 
@@ -89,4 +89,52 @@ constants + re-applying Mixins). The restarts that remain fall into two groups b
   for changed world data, the resource reload screen): when the change came from outside the IDE (an agent), the
   player is asked first.
 - The rules in detail: [disruption.md](disruption.md). The single-player half (asking in the chat and the IDE before
-  reopening the world or an agent's restart or quit) is done ahead of the server work.
+  reopening the world or an agent's restart or quit) is done ahead of the server work. The restart or quit of a game the
+  agent itself started with `sf run` is not asked about (2026-12-24).
+
+## Goal 4: clicking in screens (`sf click`)
+
+- Lets an agent press through a GUI and check it by itself: edit the code → `sf wait` → `sf click` → look with `sf shot`.
+- **Already works:** hotswap (`sf wait`), screenshots (`sf shot`, also while the window is covered), world commands
+  (`sf cmd`) and reading the open screen's class name (the agent's `look`). The embedding tests' click
+  (`clickViewport` in `poc/embed`) moves the real mouse and stays separate.
+- **Built (2026-12-23):** `sf click <x> <y>` (`GameClick`). The coordinates are pixels of the `sf shot` image, converted for the GUI scale. The press
+  and release go to the game's own mouse button handler on the game thread (Fabric's screen mouse events see them)
+  without moving the real mouse, so a covered window is fine. With
+  no screen open, it fails.
+- **Checked in a real mod (2026-12-24, an editor screen drawn with Dear ImGui):** buttons that act on the press worked. A
+  click on a tool icon became a drag: the position was put back right after the press, so the screen read the real
+  pointer in the next frame. The position now stays until after the release; checked in the game: the
+  same two icons are selected, nothing is dragged.
+- **Candidates after that:** right click, drag, scroll, typing text, and reading the widget list (names and positions)
+  to click by name.
+- An agent's click can change the screen the player was looking at, so it counts as disruption level 2: not asked in
+  a game an agent started with `sf run`, asked once per session in a game someone is playing ([disruption.md](disruption.md),
+  section 4).
+- Scope: open screens (GUIs) on Fabric 1.21.1 first. Aiming and clicking in the world are out of scope.
+- Check: `headless-test.sh` opens a screen in a copy of the demo mod, presses its button with `sf click` and looks for the
+  button's action and Fabric's mouse events in the game log, and that the pointer the screen sees stays put while the
+  button is down.
+
+## Goal 5: more versions, and what game tests cover
+
+- Fabric's client game tests (screen clicks, key input, screenshot comparison) exist **from 1.21.4 on** (the 1.21.4 and
+  1.21.5 branches of the Fabric API repository have them, 1.21.1 and 1.21.3 do not; checked 2026-12-24). They cannot be
+  used on older versions, nor on Forge and NeoForge.
+- The jobs differ. Game tests repeat fixed scenarios in CI and pass or fail. SulfurFrame puts changed code into a running
+  game to look at it right away; it does not replace regression tests.
+
+| To check | Use |
+|---|---|
+| World logic | server game tests (older versions have them too) |
+| Screen regressions, Fabric 1.21.4 and newer | client game tests |
+| Screen regressions elsewhere | the mod's own test harness |
+| A change while developing | SulfurFrame (only Fabric 1.21.1 for now) |
+
+- **Order:** the versions and loaders the bigger mod developed alongside actually moves to come first. Nothing is widened
+  ahead of that.
+- **Expected per version (an estimate from the code, not run):**
+  - 1.20 to 1.21.3: `sf shot`, `sf cmd` and `sf click` should need few changes. Registering in the running game (goal 2)
+    needs work for each version.
+  - 1.17 to 1.19.4: the basic commands look possible, but each version has to be checked.
+  - 1.16.5: Java 8, so hotswap is the hardest there.
