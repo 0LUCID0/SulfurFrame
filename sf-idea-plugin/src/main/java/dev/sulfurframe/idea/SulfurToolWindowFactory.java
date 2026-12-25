@@ -50,7 +50,7 @@ public final class SulfurToolWindowFactory implements ToolWindowFactory, DumbAwa
                 });
         // a save from the IDE's editor is the person's own change; one seen only on disk came from outside (an agent,
         // another editor, git): the disruption rules ask before breaking into the game for that one
-        project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(com.intellij.AppTopics.FILE_DOCUMENT_SYNC,
+        project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(com.intellij.openapi.fileEditor.FileDocumentManagerListener.TOPIC,
                 new com.intellij.openapi.fileEditor.FileDocumentManagerListener() {
                     @Override public void beforeDocumentSaving(com.intellij.openapi.editor.Document document) {
                         var vf = com.intellij.openapi.fileEditor.FileDocumentManager.getInstance().getFile(document);

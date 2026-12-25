@@ -56,6 +56,22 @@ intellijPlatform {
             untilBuild = provider { null }
         }
         changeNotes = """
+            <p><b>0.3.4</b></p>
+            <ul>
+              <li><code>sf click &lt;x&gt; &lt;y&gt;</code>: a coding agent can left click in the open screen, at a pixel
+                  of the <code>sf shot</code> picture. The real mouse does not move. In a game you play in, you are asked
+                  once.</li>
+              <li><b>Changed:</b> SulfurFrame asks before it breaks into your game (single player): a coding agent's
+                  <code>sf restart</code> and <code>sf quit</code>, and reopening the world for world data changed outside
+                  the IDE. You answer in the game's chat or in the IDE; no answer means it
+                  waits, and the command ends with exit code 1. A game an agent started
+                  with <code>sf run</code> is restarted and quit without asking. Settings | Tools | SulfurFrame has the
+                  options.</li>
+              <li>With IntelliJ and <code>sf run</code> open on the same project, <code>sf</code> talks to the one whose
+                  game runs.</li>
+              <li>Windows: a game that started fullscreen no longer ends up minimized, cut off or with its title bar back
+                  inside the IDE; it leaves the IDE as with F11.</li>
+            </ul>
             <p><b>0.3.3</b></p>
             <ul>
               <li>Runs on IntelliJ IDEA 2026.1 and 2026.2 too (2026.1 or newer).</li>

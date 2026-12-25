@@ -55,6 +55,14 @@ The Gradle build at the repository root (IntelliJ Platform Gradle Plugin 2.20.1,
 ```
 - The version and target IDE are in `gradle.properties` (`pluginVersion`, `platformVersion`, `sinceBuild`). With
   `-PideaHome=<install folder>` or `IDEA_HOME`, it builds against an installed IDE and downloads none.
+- **Version numbers (before 1.0, 2026-12-25):** based on SemVer, decided by what matters to a user (does it work with my
+  version, does something I use break).
+  - **Minor (0.X.0):** the supported range grows (dedicated servers, another Minecraft version, a loader), or users have to
+    change something (an `sf` command removed or renamed, an exit code that means something else, a supported IDE version
+    dropped).
+  - **Patch (0.3.X):** everything else: bug fixes, new `sf` commands, new settings.
+  - A changed default behaviour is listed as "Changed" in the change notes, in a patch too.
+  - **1.0.0:** when the `sf` commands and their output are promised to stay stable. Plain SemVer from then on.
 - **Oldest supported IDE (`sinceBuild=261`, 2026.1):** the runtime sets it. The plugin is Java 25 code and uses the FFM
   API, and 2026.1 is the first IntelliJ on JBR 25 (2025.3 runs JBR 21). It is not raised to follow other plugins, only
   when an API or runtime we need demands it. There is no upper bound. Since the build compiles against a newer IDE, an
